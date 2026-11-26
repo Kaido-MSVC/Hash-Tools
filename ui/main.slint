@@ -1,0 +1,364 @@
+import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, Palette, ProgressIndicator, StandardTableView, TextEdit } from "std-widgets.slint";
+
+export global Data {
+    in-out property <int> page: 0;
+    in-out property <bool> busy;
+    in-out property <bool> can-cancel;
+    in-out property <bool> dragging;
+    in-out property <bool> writing;
+    in-out property <bool> md5;
+    in-out property <bool> sha1;
+    in-out property <bool> sha256: true;
+    in-out property <bool> sha512;
+    in-out property <bool> recursive;
+    in-out property <bool> upper;
+    in-out property <bool> remember: true;
+    in-out property <int> theme;
+    in-out property <int> default-algorithm: 2;
+    in-out property <int> compare-algorithm: 2;
+
+    in-out property <[[StandardListViewItem]]> files;
+    in-out property <[[StandardListViewItem]]> checks;
+    in-out property <int> file-count;
+    in-out property <int> file-index: -1;
+    in-out property <int> check-index: -1;
+    in-out property <string> file-detail;
+    in-out property <bool> file-copyable;
+    in-out property <bool> export-ready;
+    in-out property <string> check-detail;
+    in-out property <string> check-summary;
+    in-out property <bool> report-ready;
+
+    in-out property <string> expected;
+    in-out property <string> identified;
+    in-out property <string> source;
+    in-out property <string> file-a;
+    in-out property <string> file-b;
+    in-out property <string> manifest;
+    in-out property <string> directory;
+    in-out property <string> actual;
+    in-out property <string> hash-verdict;
+    in-out property <string> pair-values;
+    in-out property <string> pair-verdict;
+
+    in-out property <string> notice: "就緒";
+    in-out property <string> progress-caption;
+    in-out property <float> file-progress;
+    in-out property <float> overall-progress;
+    in-out property <bool> overall-unknown;
+    in-out property <string> version;
+    in-out property <bool> show-licenses;
+    in-out property <string> license-text;
+
+    callback action(int);
+    callback pick(int);
+    callback select-file(int);
+    callback select-check(int);
+    callback expected-edited;
+    callback compare-edited;
+    callback save-settings;
+}
+
+component Caption inherits Text {
+    color: Palette.foreground;
+    font-size: 13px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Heading inherits Caption {
+    font-size: 26px;
+    font-weight: 650;
+    height: 38px;
+}
+
+component PickRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> path;
+    in property <string> button-label: "瀏覽…";
+    callback choose;
+    spacing: 10px;
+    Caption { text: root.label; width: 96px; }
+    LineEdit {
+        text: root.path;
+        placeholder-text: "尚未選擇";
+        read-only: true;
+        accessible-label: root.label;
+        horizontal-stretch: 1;
+    }
+    Button { text: root.button-label; enabled: !Data.busy; clicked => { root.choose(); } }
+}
+
+component BatchPage inherits VerticalLayout {
+    spacing: 10px;
+    Heading { text: "雜湊計算"; }
+    Rectangle {
+        height: 66px;
+        background: Data.dragging ? Palette.selection-background : Palette.alternate-background;
+        border-width: 1px;
+        border-color: Data.dragging ? Palette.accent-background : Palette.border;
+        border-radius: 7px;
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 8px;
+            Caption { text: Data.dragging ? "放開以加入清單" : "將檔案或資料夾拖曳到這裡"; horizontal-stretch: 1; }
+            Button { text: "新增檔案…"; enabled: !Data.busy; clicked => { Data.pick(0); } }
+            Button { text: "新增資料夾…"; enabled: !Data.busy; clicked => { Data.pick(1); } }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        CheckBox { text: "MD5"; checked <=> Data.md5; enabled: !Data.busy; }
+        CheckBox { text: "SHA-1"; checked <=> Data.sha1; enabled: !Data.busy; }
+        CheckBox { text: "SHA-256"; checked <=> Data.sha256; enabled: !Data.busy; }
+        CheckBox { text: "SHA-512"; checked <=> Data.sha512; enabled: !Data.busy; }
+        Rectangle { horizontal-stretch: 1; }
+        CheckBox {
+            text: "包含子資料夾";
+            checked <=> Data.recursive;
+            enabled: !Data.busy;
+            toggled => { Data.save-settings(); }
+        }
+    }
+    Caption { text: "MD5 與 SHA-1 僅供舊格式相容，安全性驗證請使用 SHA-256 或 SHA-512。"; }
+    HorizontalLayout {
+        spacing: 8px;
+        Caption { text: Data.file-count + " 個檔案"; font-weight: 650; horizontal-stretch: 1; }
+        Button { text: "移除選取"; enabled: !Data.busy && Data.file-index >= 0; clicked => { Data.action(1); } }
+        Button { text: "清除清單"; enabled: !Data.busy && Data.file-count > 0; clicked => { Data.action(2); } }
+    }
+    StandardTableView {
+        min-height: 105px;
+        vertical-stretch: 1;
+        accessible-label: "待計算檔案";
+        current-row <=> Data.file-index;
+        current-row-changed(row) => { Data.select-file(row); }
+        columns: [{ title: "檔名", width: 220px }, { title: "大小", width: 105px },
+                  { title: "狀態", width: 102px }, { title: "雜湊值" }];
+        rows: Data.files;
+    }
+    TextEdit {
+        height: 79px;
+        text: Data.file-detail;
+        read-only: true;
+        accessible-label: "所選檔案的完整路徑與雜湊值";
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Button { text: "開始計算"; primary: true; enabled: !Data.busy && Data.file-count > 0 && (Data.md5 || Data.sha1 || Data.sha256 || Data.sha512); clicked => { Data.action(0); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: "複製結果"; enabled: Data.file-copyable; clicked => { Data.action(3); } }
+        Button { text: "匯出校驗清單…"; enabled: !Data.busy && Data.export-ready; clicked => { Data.action(4); } }
+    }
+}
+
+component HashPage inherits VerticalLayout {
+    spacing: 12px;
+    Heading { text: "雜湊比對"; }
+    PickRow { label: "來源檔案"; path: Data.source; choose => { Data.pick(2); } }
+    Caption { text: "預期雜湊值"; font-weight: 650; }
+    LineEdit {
+        text <=> Data.expected;
+        placeholder-text: "貼上 MD5、SHA-1、SHA-256 或 SHA-512";
+        accessible-label: "預期雜湊值";
+        read-only: Data.busy;
+        edited => { Data.expected-edited(); }
+        accepted => { if (!Data.busy) { Data.action(5); } }
+    }
+    Caption { text: Data.identified; }
+    HorizontalLayout {
+        spacing: 8px;
+        Button { text: "開始比對"; primary: true; enabled: !Data.busy && Data.source != "" && Data.expected != ""; clicked => { Data.action(5); } }
+        Button { text: "清除"; enabled: !Data.busy; clicked => { Data.action(6); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Caption { text: "實際雜湊值"; font-weight: 650; }
+    TextEdit { text: Data.actual; read-only: true; height: 72px; accessible-label: "實際雜湊值"; }
+    HorizontalLayout {
+        spacing: 8px;
+        Caption { text: Data.hash-verdict; font-weight: 650; horizontal-stretch: 1; }
+        Button { text: "複製結果"; enabled: Data.actual != ""; clicked => { Data.action(7); } }
+    }
+    Rectangle { vertical-stretch: 1; }
+}
+
+component ComparePage inherits VerticalLayout {
+    spacing: 12px;
+    Heading { text: "檔案比對"; }
+    PickRow { label: "檔案 A"; path: Data.file-a; choose => { Data.pick(3); } }
+    PickRow { label: "檔案 B"; path: Data.file-b; choose => { Data.pick(4); } }
+    HorizontalLayout {
+        spacing: 10px;
+        Caption { text: "演算法"; width: 96px; }
+        ComboBox {
+            model: ["MD5", "SHA-1", "SHA-256", "SHA-512"];
+            current-index <=> Data.compare-algorithm;
+            enabled: !Data.busy;
+            accessible-label: "比對使用的演算法";
+            selected => { Data.compare-edited(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Caption { text: "MD5 與 SHA-1 僅供舊格式相容。"; }
+    HorizontalLayout {
+        spacing: 8px;
+        Button { text: "開始比對"; primary: true; enabled: !Data.busy && Data.file-a != "" && Data.file-b != ""; clicked => { Data.action(8); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: "複製結果"; enabled: Data.pair-values != ""; clicked => { Data.action(9); } }
+    }
+    Caption { text: Data.pair-verdict; font-weight: 650; }
+    TextEdit {
+        text: Data.pair-values;
+        read-only: true;
+        accessible-label: "檔案大小及雜湊值";
+        vertical-stretch: 1;
+    }
+}
+
+component VerifyPage inherits VerticalLayout {
+    spacing: 10px;
+    Heading { text: "清單驗證"; }
+    PickRow { label: "校驗清單"; path: Data.manifest; choose => { Data.pick(5); } }
+    PickRow { label: "驗證資料夾"; path: Data.directory; button-label: "選擇…"; choose => { Data.pick(6); } }
+    HorizontalLayout {
+        spacing: 8px;
+        Button { text: "開始驗證"; primary: true; enabled: !Data.busy && Data.manifest != "" && Data.directory != ""; clicked => { Data.action(10); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: "匯出報告…"; enabled: !Data.busy && Data.report-ready; clicked => { Data.action(11); } }
+    }
+    Caption { text: Data.check-summary == "" ? "清單中的路徑必須位於所選的本機資料夾內。" : Data.check-summary; }
+    StandardTableView {
+        min-height: 105px;
+        vertical-stretch: 1;
+        accessible-label: "驗證結果";
+        current-row <=> Data.check-index;
+        current-row-changed(row) => { Data.select-check(row); }
+        columns: [{ title: "行號", width: 67px }, { title: "結果", width: 121px }, { title: "檔案" }];
+        rows: Data.checks;
+    }
+    TextEdit { height: 75px; text: Data.check-detail; read-only: true; accessible-label: "所選校驗項目的詳細結果"; }
+}
+
+component SettingsPage inherits VerticalLayout {
+    spacing: 12px;
+    Heading { text: "設定與關於"; }
+    if !Data.show-licenses: VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            Caption { text: "外觀"; width: 122px; }
+            ComboBox {
+                model: ["跟隨系統", "淺色", "深色"];
+                current-index <=> Data.theme;
+                enabled: !Data.busy;
+                accessible-label: "外觀";
+                selected => { Data.save-settings(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Caption { text: "預設演算法"; width: 122px; }
+            ComboBox {
+                model: ["MD5", "SHA-1", "SHA-256", "SHA-512"];
+                current-index <=> Data.default-algorithm;
+                enabled: !Data.busy;
+                accessible-label: "預設演算法";
+                selected => { Data.save-settings(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        CheckBox { text: "使用大寫顯示及匯出雜湊值"; checked <=> Data.upper; enabled: !Data.busy; toggled => { Data.save-settings(); } }
+        CheckBox { text: "新增資料夾時包含子資料夾"; checked <=> Data.recursive; enabled: !Data.busy; toggled => { Data.save-settings(); } }
+        CheckBox { text: "記住上次使用的資料夾"; checked <=> Data.remember; enabled: !Data.busy; toggled => { Data.save-settings(); } }
+        Rectangle { height: 1px; background: Palette.border; }
+        Caption { text: "Hash Tools " + Data.version; font-size: 19px; font-weight: 650; }
+        Caption { text: "© 2026 Kaido-MSVC　專案原始碼採 MIT 授權"; }
+        HorizontalLayout {
+            spacing: 8px;
+            Button { text: "檢視授權資訊"; clicked => { Data.show-licenses = true; } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            AboutSlint {}
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    if Data.show-licenses: VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            Button { text: "返回設定"; clicked => { Data.show-licenses = false; } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        TextEdit { text: Data.license-text; read-only: true; vertical-stretch: 1; accessible-label: "完整專案授權與第三方授權說明"; }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Hash Tools";
+    icon: @image-url("../assets/hash-tools.svg");
+    preferred-width: 960px;
+    preferred-height: 685px;
+    min-width: 745px;
+    min-height: 620px;
+    background: Palette.background;
+    default-font-family: "Microsoft JhengHei UI";
+    default-font-size: 14px;
+    private property <int> theme-index: Data.theme;
+    changed theme-index => {
+        Palette.color-scheme = root.theme-index == 1 ? ColorScheme.light :
+            root.theme-index == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            height: 60px;
+            HorizontalLayout {
+                padding-left: 20px; padding-right: 20px;
+                padding-top: 11px; padding-bottom: 11px; spacing: 8px;
+                Caption { text: "Hash Tools"; font-size: 18px; font-weight: 700; width: 114px; }
+                for label[index] in ["雜湊計算", "雜湊比對", "檔案比對", "清單驗證", "設定與關於"]: Button {
+                    text: label;
+                    primary: Data.page == index;
+                    clicked => { Data.page = index; }
+                    min-width: 93px;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        Rectangle { height: 1px; background: Palette.border; }
+        VerticalLayout {
+            padding: 20px;
+            vertical-stretch: 1;
+            if Data.page == 0: BatchPage {}
+            if Data.page == 1: HashPage {}
+            if Data.page == 2: ComparePage {}
+            if Data.page == 3: VerifyPage {}
+            if Data.page == 4: SettingsPage {}
+        }
+        Rectangle { height: 1px; background: Palette.border; }
+        Rectangle {
+            height: Data.busy && !Data.writing ? 65px : 40px;
+            background: Palette.alternate-background;
+            HorizontalLayout {
+                padding-left: 20px; padding-right: 20px; spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    Caption { text: Data.busy && Data.progress-caption != "" ? Data.progress-caption : Data.notice; }
+                    if Data.busy && !Data.writing: HorizontalLayout {
+                        spacing: 8px;
+                        Caption { text: "檔案"; }
+                        ProgressIndicator { progress: Data.file-progress; horizontal-stretch: 1; }
+                        Caption { text: "整體"; }
+                        ProgressIndicator { progress: Data.overall-progress; indeterminate: Data.overall-unknown; horizontal-stretch: 1; }
+                    }
+                }
+                if Data.can-cancel: Button { text: "取消作業"; clicked => { Data.action(12); } }
+            }
+        }
+    }
+}

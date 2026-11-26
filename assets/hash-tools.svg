@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Hash Tools</title>
+  <path fill="#12345B" d="M51 15h102l64 62v144a20 20 0 0 1-20 20H51a20 20 0 0 1-20-20V35a20 20 0 0 1 20-20Z"/>
+  <path fill="#2472CF" d="M51 22h98l61 58v141a13 13 0 0 1-13 13H51a13 13 0 0 1-13-13V35a13 13 0 0 1 13-13Z"/>
+  <path fill="#A9D7FF" d="M153 16v48a14 14 0 0 0 14 14h49Z"/>
+  <path fill="none" stroke="#BCE0FF" stroke-linecap="round" stroke-width="10" d="M79 67h31M79 90h52"/>
+  <path fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round" stroke-width="23" d="m70 155 36 36 70-70"/>
+</svg>

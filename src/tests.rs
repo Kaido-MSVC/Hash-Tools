@@ -1,0 +1,590 @@
+use std::collections::HashSet;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Seek, SeekFrom, Write};
+use std::path::Path;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::hashing::{self, Algorithm, Digests, HashError, HexCase};
+use crate::jobs::{Event, Job, Outcome, Traversal};
+use crate::manifest::{self, Output, Status, VerifyEvent};
+use crate::scope::Root;
+
+const EMPTY: [&str; 4] = [
+    "d41d8cd98f00b204e9800998ecf8427e",
+    "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+];
+const ABC: [&str; 4] = [
+    "900150983cd24fb0d6963f7d28e17f72",
+    "a9993e364706816aba3e25717850c26c9cd0d89d",
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+];
+
+fn digest(path: &Path, algorithms: &[Algorithm]) -> Digests {
+    let file = hashing::open_source(path).expect("fixture opens");
+    hashing::hash_file(
+        &file,
+        algorithms,
+        &AtomicBool::new(false),
+        &mut [0; 127],
+        |_, _| {},
+    )
+    .expect("fixture hashes")
+}
+
+fn outcome(job: Job) -> Outcome {
+    let worker = job.start().expect("worker starts");
+    loop {
+        if let Event::Done(result) = worker.events.recv().expect("worker reports") {
+            return result.expect("job completes");
+        }
+    }
+}
+
+#[test]
+fn a_late_cancellation_disregards_queued_success() {
+    let directory = tempfile::tempdir().expect("scratch");
+    let file = directory.path().join("file.txt");
+    fs::write(&file, b"abc").expect("fixture");
+    let task = Job::Match {
+        path: file.clone(),
+        algorithm: Algorithm::Sha256,
+        expected: ABC[2].into(),
+    }
+    .start()
+    .expect("worker starts");
+    loop {
+        if let Event::Done(result) = task
+            .events
+            .recv_timeout(Duration::from_secs(10))
+            .expect("worker reports")
+        {
+            assert!(matches!(result, Ok(Outcome::Matched { exact: true, .. })));
+            task.stop.store(true, Ordering::Relaxed);
+            assert!(matches!(task.finish(result), Err(HashError::Cancelled)));
+            break;
+        }
+    }
+    fs::rename(&file, directory.path().join("released.txt")).expect("worker released its file");
+}
+
+#[test]
+fn repeated_batch_completes_with_distinct_read_failures() {
+    let temporary = tempfile::tempdir().expect("scratch");
+    let root = temporary.path();
+    let files: Vec<_> = (0..512)
+        .map(|index| {
+            let path = root.join(format!("繁中 日本語 !#& [{index:04}].txt"));
+            fs::write(&path, b"abc").expect("fixture");
+            path
+        })
+        .collect();
+    let batch = || Job::Batch {
+        files: files.clone(),
+        algorithms: Algorithm::ALL.to_vec(),
+    };
+    assert!(matches!(
+        outcome(batch()),
+        Outcome::Batch {
+            complete: 512,
+            failed: 0
+        }
+    ));
+    fs::remove_file(&files[0]).expect("remove one synthetic input");
+    let writer = OpenOptions::new()
+        .write(true)
+        .open(&files[1])
+        .expect("lock another input");
+    assert!(matches!(
+        outcome(batch()),
+        Outcome::Batch {
+            complete: 510,
+            failed: 2
+        }
+    ));
+    drop(writer);
+    assert!(matches!(
+        outcome(batch()),
+        Outcome::Batch {
+            complete: 511,
+            failed: 1
+        }
+    ));
+}
+
+#[test]
+fn standard_vectors_and_hash_detection() {
+    let dir = tempfile::tempdir().expect("scratch");
+    for (bytes, expected) in [(b"".as_slice(), EMPTY), (b"abc".as_slice(), ABC)] {
+        let path = dir.path().join("測試 日本語 abc.txt");
+        fs::write(&path, bytes).expect("fixture");
+        let result = digest(&path, &Algorithm::ALL);
+        for (algorithm, value) in Algorithm::ALL.into_iter().zip(expected) {
+            assert_eq!(result.value(algorithm), Some(value));
+            let upper = format!("   {}\t", value.to_ascii_uppercase());
+            assert_eq!(Algorithm::identify(&upper), Some(algorithm));
+        }
+    }
+    for bad in [
+        "",
+        "12",
+        &"Z".repeat(64),
+        &format!("{} {}", "f".repeat(30), "f".repeat(33)),
+    ] {
+        assert_eq!(Algorithm::identify(bad), None);
+    }
+}
+
+#[test]
+fn scan_deduplicates_and_respects_recursion() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let first = dir.path().join("空 白.txt");
+    fs::write(&first, b"1").expect("fixture");
+    let child = dir.path().join("日本語");
+    fs::create_dir(&child).expect("nested fixture");
+    fs::write(child.join("二.txt"), b"2").expect("fixture");
+    let scan = |recurse| {
+        outcome(Job::Scan {
+            paths: vec![first.clone(), dir.path().to_owned(), first.clone()],
+            known: HashSet::new(),
+            recurse,
+        })
+    };
+    let Outcome::Added(direct) = scan(Traversal::Direct) else {
+        panic!("expected scan result");
+    };
+    assert_eq!((direct.files.len(), direct.duplicates), (1, 2));
+    let Outcome::Added(recursive) = scan(Traversal::Recursive) else {
+        panic!("expected scan result");
+    };
+    assert_eq!((recursive.files.len(), recursive.duplicates), (2, 2));
+}
+
+#[test]
+fn batch_compare_and_match_use_the_worker() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let a = dir.path().join("A.txt");
+    let b = dir.path().join("B.txt");
+    let missing = dir.path().join("missing.txt");
+    fs::write(&a, b"abc").expect("fixture");
+    fs::write(&b, b"abc").expect("fixture");
+    let result = outcome(Job::Batch {
+        files: vec![a.clone(), b.clone(), missing],
+        algorithms: Algorithm::ALL.to_vec(),
+    });
+    assert!(matches!(
+        result,
+        Outcome::Batch {
+            complete: 2,
+            failed: 1
+        }
+    ));
+    let result = outcome(Job::Match {
+        path: a.clone(),
+        algorithm: Algorithm::Sha256,
+        expected: ABC[2].to_ascii_uppercase(),
+    });
+    assert!(matches!(result, Outcome::Matched { exact: true, .. }));
+    let compare = || {
+        outcome(Job::Compare {
+            files: [a.clone(), b.clone()],
+            algorithm: Algorithm::Sha256,
+        })
+    };
+    assert!(matches!(compare(), Outcome::Compared { exact: true, .. }));
+    fs::write(&b, b"abd").expect("different contents, same length");
+    assert!(matches!(compare(), Outcome::Compared { exact: false, .. }));
+    assert_eq!(fs::read(a).expect("source retained"), b"abc");
+}
+
+#[test]
+fn stop_and_write_safety() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("changing.bin");
+    fs::write(&path, [0; 256]).expect("fixture");
+    let file = hashing::open_source(&path).expect("fixture opens with exclusive writer sharing");
+    assert_eq!(
+        OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect_err("writer blocked")
+            .raw_os_error(),
+        Some(32)
+    );
+    let stop = AtomicBool::new(false);
+    let result = hashing::hash_file(&file, &Algorithm::ALL, &stop, &mut [0; 32], |done, _| {
+        if done != 0 {
+            stop.store(true, Ordering::Relaxed);
+        }
+    });
+    assert!(matches!(result, Err(HashError::Cancelled)));
+    drop(file);
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .expect("file reopens after cancellation");
+    let result = hashing::hash_file(
+        &file,
+        &Algorithm::ALL,
+        &AtomicBool::new(false),
+        &mut [0; 32],
+        |done, _| {
+            if done == 0 {
+                file.set_len(4).expect("simulate independent file change");
+            }
+        },
+    );
+    assert!(matches!(result, Err(HashError::Changed)));
+}
+
+fn verify_rows(list: &Path, root: &Path) -> Vec<manifest::Verification> {
+    let mut rows = Vec::new();
+    manifest::verify(list, root, &AtomicBool::new(false), |event| {
+        if let VerifyEvent::Row(row) = event {
+            rows.push(row);
+        }
+    })
+    .expect("verification completes");
+    rows
+}
+
+#[test]
+fn manifest_round_trip_and_protected_destinations() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let root = dir.path().canonicalize().expect("path");
+    let path = root.join("繁體中文　日本語 空白.txt");
+    fs::write(&path, b"abc").expect("fixture");
+    let source = (path.clone(), digest(&path, &Algorithm::ALL));
+    for kind in Algorithm::ALL {
+        let list = root.join(kind.manifest_name());
+        let output = Output::inspect(&list).expect("new target");
+        assert!(!output.needs_confirmation());
+        output
+            .write(|writer| {
+                manifest::write_manifest(
+                    writer,
+                    &root,
+                    kind,
+                    std::slice::from_ref(&source),
+                    HexCase::Upper,
+                )
+            })
+            .expect("write");
+        let records = verify_rows(&list, &root);
+        assert_eq!(records[0].status, Status::Pass);
+        assert!(
+            Output::inspect(&path)
+                .expect("existing source")
+                .ensure_not_verified(&records)
+                .is_err()
+        );
+    }
+    let destination = root.join("SHA256SUMS.txt");
+    let old = fs::read(&destination).expect("contents");
+    let output = Output::inspect(&destination).expect("existing");
+    assert!(output.needs_confirmation());
+    assert!(
+        output
+            .ensure_unrelated(std::slice::from_ref(&destination))
+            .is_err()
+    );
+    let unrelated = root.join("renamed.txt");
+    fs::rename(&destination, &unrelated).expect("simulate substitution");
+    fs::write(&destination, "new file").expect("different identity");
+    assert!(output.write(|writer| writer.write_all(b"replace")).is_err());
+    assert_eq!(
+        fs::read(&destination).expect("replacement intact"),
+        b"new file"
+    );
+    let confirmed = Output::inspect(&destination).expect("confirmed destination");
+    confirmed
+        .write(|writer| writer.write_all(b"approved"))
+        .expect("overwrite");
+    assert_eq!(
+        fs::read(&destination).expect("replacement contents"),
+        b"approved"
+    );
+    assert_eq!(fs::read(&unrelated).expect("original retained"), old);
+
+    let missing = root.join("new.txt");
+    let unconfirmed = Output::inspect(&missing).expect("missing path");
+    fs::write(&missing, "appeared").expect("race fixture");
+    assert!(
+        unconfirmed
+            .write(|writer| writer.write_all(b"replace"))
+            .is_err()
+    );
+    assert_eq!(
+        fs::read(missing).expect("newly created file retained"),
+        b"appeared"
+    );
+}
+
+#[test]
+fn overwrite_requires_the_confirmed_directory_and_file_snapshot() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let root = dir.path().join("output");
+    fs::create_dir(&root).expect("fixture directory");
+    let original = root.join("report.txt");
+    fs::write(&original, b"initial").expect("fixture");
+    let output = Output::inspect(&original).expect("target for confirmation");
+    fs::write(&original, b"edited after confirmation").expect("ordinary edit");
+    assert!(
+        output
+            .write(|writer| writer.write_all(b"new report"))
+            .is_err()
+    );
+    assert_eq!(
+        fs::read(&original).expect("edited target intact"),
+        b"edited after confirmation"
+    );
+
+    let report = root.join("new.txt");
+    let output = Output::inspect(&report).expect("missing destination");
+    fs::rename(&root, dir.path().join("old-output")).expect("move selected directory");
+    fs::create_dir(&root).expect("recreate named directory");
+    assert!(
+        output
+            .write(|writer| writer.write_all(b"new report"))
+            .is_err()
+    );
+    assert!(!report.exists());
+
+    let hard_link = root.join("alias.txt");
+    let protected = dir.path().join("old-output").join("report.txt");
+    fs::hard_link(&protected, &hard_link).expect("second name for fixture");
+    assert!(Output::inspect(&hard_link).is_err());
+}
+
+#[test]
+fn verify_reports_all_input_categories_and_blocks_nonlocal_paths() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let root = dir.path().join("root");
+    fs::create_dir(&root).expect("root");
+    let path = root.join("a b.txt");
+    fs::write(&path, b"abc").expect("fixture");
+    let outside = dir.path().join("outside.txt");
+    fs::write(&outside, b"abc").expect("fixture");
+    fs::hard_link(&outside, root.join("alias.txt")).expect("hard link fixture");
+    let held = root.join("held.txt");
+    let _writer = File::create(&held).expect("hold file open for writing");
+    let lines = [
+        format!("\u{feff}{}  ./a b.txt\r", ABC[2]),
+        format!("{} *a b.txt", EMPTY[2]),
+        format!("{} *missing.txt", ABC[2]),
+        "broken".into(),
+        format!("{} *held.txt", ABC[2]),
+        format!("{} *../outside.txt", ABC[2]),
+        format!(r"{} *\\invalid.example.invalid\share\a.txt", ABC[2]),
+        format!(r"{} *C:\outside.txt", ABC[2]),
+        format!("{} *a b.txt:stream", ABC[2]),
+        format!("{} *NUL", ABC[2]),
+        format!("{} *alias.txt", ABC[2]),
+    ];
+    let list = dir.path().join("incoming.txt");
+    fs::write(&list, lines.join("\n")).expect("fixture");
+    let statuses: Vec<_> = verify_rows(&list, &root)
+        .into_iter()
+        .map(|row| row.status)
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            Status::Pass,
+            Status::Mismatch,
+            Status::Missing,
+            Status::Format,
+            Status::Read,
+            Status::Blocked,
+            Status::Blocked,
+            Status::Blocked,
+            Status::Blocked,
+            Status::Blocked,
+            Status::Blocked
+        ]
+    );
+    assert!(Root::open(Path::new(r"\\invalid.example.invalid\share")).is_err());
+    assert_eq!(fs::read(outside).expect("outside fixture retained"), b"abc");
+}
+
+#[test]
+fn verification_blocks_junctions_and_scan_avoids_a_loop() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let root = dir.path().join("root");
+    let outside = dir.path().join("outside");
+    fs::create_dir(&root).expect("root");
+    fs::create_dir(&outside).expect("outside");
+    fs::write(root.join("regular.txt"), b"abc").expect("inside");
+    fs::write(outside.join("outside.txt"), b"abc").expect("outside");
+    for (name, target) in [("redirect", &outside), ("loop", &root)] {
+        let output = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:HASH_TOOLS_FIXTURE_LINK -Target $env:HASH_TOOLS_FIXTURE_TARGET | Out-Null"])
+            .env("HASH_TOOLS_FIXTURE_LINK", root.join(name)).env("HASH_TOOLS_FIXTURE_TARGET", target)
+            .output().expect("junction tooling");
+        assert!(
+            output.status.success(),
+            "junction creation failed: {:?}",
+            output.stderr
+        );
+    }
+    let list = dir.path().join("incoming.txt");
+    fs::write(
+        &list,
+        format!(
+            "{} *redirect/outside.txt\n{} *loop/regular.txt",
+            ABC[2], ABC[2]
+        ),
+    )
+    .expect("fixture");
+    let records = verify_rows(&list, &root);
+    assert_eq!(records[0].status, Status::Blocked);
+    assert_eq!(records[1].status, Status::Blocked);
+    assert!(Root::open(&root.join("redirect")).is_err());
+    let result = outcome(Job::Scan {
+        paths: vec![root],
+        known: HashSet::new(),
+        recurse: Traversal::Recursive,
+    });
+    let Outcome::Added(scan) = result else {
+        panic!("expected scan result");
+    };
+    assert_eq!((scan.files.len(), scan.skipped), (1, 2));
+    assert_eq!(
+        fs::read(outside.join("outside.txt")).expect("outside retains its file"),
+        b"abc"
+    );
+}
+
+#[test]
+fn long_path_and_manifest_resource_limits() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let root = dir.path();
+    let part = "long-segment-".repeat(7);
+    let nested = root.join(&part).join(&part).join(&part);
+    fs::create_dir_all(&nested).expect("long path");
+    let name = "目錄 日本語.txt";
+    let file = nested.join(name);
+    fs::write(&file, b"abc").expect("fixture");
+    assert!(file.as_os_str().len() > 260, "fixture must exceed MAX_PATH");
+    assert_eq!(
+        digest(&file, &[Algorithm::Sha256]).value(Algorithm::Sha256),
+        Some(ABC[2])
+    );
+    let list = root.join("incoming.txt");
+    fs::write(&list, format!("{} *{part}/{part}/{part}/{name}\n", ABC[2])).expect("list");
+    assert_eq!(verify_rows(&list, root)[0].status, Status::Pass);
+
+    for bytes in [
+        vec![b'x'; 16 * 1024 + 1],
+        vec![b'\n'; manifest::MAX_ENTRIES + 1],
+        vec![b'x'; 16 * 1024 * 1024 + 1],
+    ] {
+        fs::write(&list, bytes).expect("over-limit fixture");
+        assert!(manifest::verify(&list, root, &AtomicBool::new(false), |_| {}).is_err());
+    }
+}
+
+#[test]
+#[ignore = "Requires Windows Developer Mode or symlink creation privilege"]
+fn manifest_blocks_file_symlinks() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let root = dir.path().join("root");
+    fs::create_dir(&root).expect("root");
+    let outside = dir.path().join("outside.txt");
+    fs::write(&outside, b"abc").expect("outside");
+    std::os::windows::fs::symlink_file(&outside, root.join("link.txt"))
+        .expect("create Windows file symlink");
+    let list = dir.path().join("manifest.txt");
+    fs::write(&list, format!("{} *link.txt", ABC[2])).expect("list");
+    assert_eq!(verify_rows(&list, &root)[0].status, Status::Blocked);
+    assert_eq!(fs::read(outside).expect("outside file left intact"), b"abc");
+}
+
+#[test]
+fn permission_error_is_reported_and_file_is_untouched() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("denied.txt");
+    fs::write(&path, b"abc").expect("fixture");
+    let run = |args: &[&str]| {
+        Command::new("icacls.exe")
+            .arg(&path)
+            .args(args)
+            .output()
+            .expect("icacls")
+    };
+    assert!(
+        run(&["/deny", "*S-1-1-0:(RD)"]).status.success(),
+        "deny read on fixture"
+    );
+    let error = hashing::open_source(&path).expect_err("access must be denied");
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    let list = dir.path().join("incoming.txt");
+    fs::write(&list, format!("{} *denied.txt", ABC[2])).expect("list");
+    assert_eq!(verify_rows(&list, dir.path())[0].status, Status::Read);
+    assert!(
+        run(&["/remove:d", "*S-1-1-0"]).status.success(),
+        "restore transient fixture ACL"
+    );
+    assert_eq!(fs::read(path).expect("source retained"), b"abc");
+}
+
+#[test]
+#[ignore = "Run explicitly in release mode for the 1 GiB system-oracle check"]
+fn one_gib_against_powershell_get_file_hash() {
+    large_hash_against_powershell(1 << 30, [0; 3]);
+}
+
+#[test]
+#[ignore = "Run explicitly in release mode for the >4 GiB system-oracle check"]
+fn over_four_gib_against_powershell_get_file_hash() {
+    large_hash_against_powershell((1 << 32) + 3, *b"abc");
+}
+
+fn large_hash_against_powershell(length: u64, tail: [u8; 3]) {
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("large.bin");
+    let mut fixture = File::create(&path).expect("fixture");
+    fixture
+        .seek(SeekFrom::Start(length - 3))
+        .expect("position the final bytes");
+    fixture.write_all(&tail).expect("write final bytes");
+    drop(fixture);
+    let file = hashing::open_source(&path).expect("fixture");
+    let mut buffer = vec![0; hashing::BUFFER_SIZE];
+    let start = Instant::now();
+    let value = hashing::hash_file(
+        &file,
+        &Algorithm::ALL,
+        &AtomicBool::new(false),
+        &mut buffer,
+        |_, _| {},
+    )
+    .expect("stream complete file");
+    eprintln!(
+        "RustCrypto four algorithms: {} bytes in {:.3} s",
+        value.bytes,
+        start.elapsed().as_secs_f64()
+    );
+    assert_eq!(value.bytes, length);
+    for (kind, result) in value.values {
+        let algo = kind.name().replace('-', "");
+        let output = Command::new("pwsh.exe").args(["-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference='Stop'; (Get-FileHash -LiteralPath $env:HASH_TOOLS_TEST_FILE -Algorithm $env:HASH_TOOLS_TEST_ALGO).Hash"])
+            .env("HASH_TOOLS_TEST_FILE", &path).env("HASH_TOOLS_TEST_ALGO", algo).output().expect("PowerShell oracle");
+        assert!(
+            output.status.success(),
+            "PowerShell oracle failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            result.eq_ignore_ascii_case(String::from_utf8_lossy(&output.stdout).trim()),
+            "{kind:?} differs"
+        );
+        eprintln!("{}  {}", kind.name(), result);
+    }
+}

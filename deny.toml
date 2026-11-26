@@ -1,0 +1,9 @@
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+
+[licenses]
+allow = [
+    "0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0",
+    "CC0-1.0", "MIT", "Unicode-3.0", "Unlicense", "Zlib",
+    "LicenseRef-Slint-Royalty-free-2.0",
+]
