@@ -3,6 +3,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
 use crate::hashing::Algorithm;
+use crate::i18n::{Language, message};
 
 #[derive(Default, Clone, Copy)]
 pub(crate) enum Theme {
@@ -31,6 +32,7 @@ impl Theme {
 }
 
 pub(crate) struct Settings {
+    pub(crate) language: Language,
     pub(crate) theme: Theme,
     pub(crate) upper: bool,
     pub(crate) algorithm: Algorithm,
@@ -42,6 +44,7 @@ pub(crate) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Language::System,
             theme: Theme::System,
             upper: false,
             algorithm: Algorithm::Sha256,
@@ -84,6 +87,7 @@ impl Settings {
         for line in lines {
             let (key, value) = line.split_once('=')?;
             match key {
+                "language" => settings.language = Language::from_tag(value),
                 "theme" => {
                     settings.theme = match value {
                         "0" => Theme::System,
@@ -114,13 +118,25 @@ impl Settings {
     }
 
     pub(crate) fn save(&self) -> io::Result<()> {
-        let path = Self::path().ok_or_else(|| io::Error::other("找不到使用者設定資料夾"))?;
+        let path = Self::path().ok_or_else(|| {
+            message!(
+                "找不到使用者設定資料夾",
+                "The user settings folder is unavailable",
+                "ユーザー設定フォルダーが見つかりません"
+            )
+            .io(io::ErrorKind::Other)
+        })?;
+        self.save_to(&path)
+    }
+
+    fn save_to(&self, path: &std::path::Path) -> io::Result<()> {
         let directory = path.parent().expect("settings file has a parent");
         fs::create_dir_all(directory)?;
         let mut file = tempfile::NamedTempFile::new_in(directory)?;
         writeln!(
             file,
-            "hash-tools-settings=1\ntheme={}\nupper={}\nalgorithm={}\nrecursive={}\nremember={}",
+            "hash-tools-settings=1\nlanguage={}\ntheme={}\nupper={}\nalgorithm={}\nrecursive={}\nremember={}",
+            self.language.tag(),
             self.theme.index(),
             self.upper,
             self.algorithm.name(),
@@ -144,6 +160,35 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_defaults_and_round_trips_with_existing_preferences() {
+        let legacy = "hash-tools-settings=1\nupper=true\nalgorithm=SHA-512";
+        let mut settings = Settings::parse(legacy).expect("valid legacy settings");
+        assert_eq!(settings.language, Language::System);
+        let unknown = format!("{legacy}\nlanguage=fr-FR");
+        assert_eq!(
+            Settings::parse(&unknown).expect("valid settings").language,
+            Language::System
+        );
+
+        let root = tempfile::tempdir().expect("test settings directory");
+        let path = root.path().join("settings-v1.txt");
+        for language in [
+            Language::TraditionalChinese,
+            Language::English,
+            Language::Japanese,
+            Language::System,
+        ] {
+            settings.language = language;
+            settings.save_to(&path).expect("save isolated settings");
+            let contents = fs::read_to_string(&path).expect("read saved settings");
+            let saved = Settings::parse(&contents).expect("parse saved settings");
+            assert_eq!(saved.language, language);
+            assert!(saved.upper);
+            assert_eq!(saved.algorithm, Algorithm::Sha512);
+        }
+    }
 
     #[test]
     fn settings_reject_corruption_and_discard_forgotten_directory() {

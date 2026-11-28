@@ -12,6 +12,7 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEve
 use slint::{ComponentHandle, Model, ModelRc, StandardListViewItem, Timer, TimerMode, VecModel};
 
 use crate::hashing::{self, Algorithm, Digests, HashError, HexCase};
+use crate::i18n::{Language, Message, io_message, message};
 use crate::jobs::{self, Event, Input, Job, Outcome, Running};
 use crate::manifest::{self, Verification};
 use crate::settings::{Settings, Theme};
@@ -25,9 +26,9 @@ struct FileRow {
 }
 
 impl FileRow {
-    fn display(&self, upper: HexCase) -> ModelRc<StandardListViewItem> {
+    fn display(&self, upper: HexCase, language: Language) -> ModelRc<StandardListViewItem> {
         let (status, values) = match &self.result {
-            None => ("待計算", String::new()),
+            None => (message!("待計算", "Pending", "計算待ち"), String::new()),
             Some(Ok(value)) => {
                 let summary = value
                     .values
@@ -45,14 +46,17 @@ impl FileRow {
                             },
                         )
                     });
-                ("完成", summary)
+                (message!("完成", "Done", "完了"), summary)
             }
-            Some(Err(error)) => ("讀取失敗", error.to_string()),
+            Some(Err(error)) => (
+                message!("讀取失敗", "Read error", "読み取りエラー"),
+                error.message().get(language).to_owned(),
+            ),
         };
         row([
             jobs::filename(&self.input.path),
             jobs::size(self.input.size),
-            status.into(),
+            status.get(language).to_owned(),
             values,
         ])
     }
@@ -64,6 +68,14 @@ fn row<const N: usize>(cells: [String; N]) -> ModelRc<StandardListViewItem> {
         .map(|text| StandardListViewItem::from(text.as_str()))
         .collect();
     ModelRc::new(VecModel::from(items))
+}
+
+fn check_row(record: &Verification, language: Language) -> ModelRc<StandardListViewItem> {
+    row([
+        record.line.to_string(),
+        record.status.label().get(language).to_owned(),
+        record.name.clone(),
+    ])
 }
 
 #[derive(Clone, Copy)]
@@ -78,6 +90,7 @@ enum Phase {
 
 struct App {
     settings: Settings,
+    language: Language,
     files: Vec<FileRow>,
     file_model: Rc<Rows>,
     checks: Vec<Verification>,
@@ -94,8 +107,7 @@ struct App {
 }
 
 impl App {
-    fn new(window: &MainWindow) -> Self {
-        let settings = Settings::load();
+    fn new(window: &MainWindow, settings: Settings, language: Language) -> Self {
         let ui = window.global::<Data<'_>>();
         ui.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
         ui.set_license_text(
@@ -106,6 +118,8 @@ impl App {
             )
             .into(),
         );
+        ui.set_language(settings.language.index());
+        ui.set_resolved_language(language.index());
         ui.set_upper(settings.upper);
         ui.set_recursive(settings.recursive);
         ui.set_remember(settings.remember);
@@ -118,10 +132,18 @@ impl App {
         let check_model = Rc::new(Rows::default());
         ui.set_files(ModelRc::from(Rc::clone(&file_model)));
         ui.set_checks(ModelRc::from(Rc::clone(&check_model)));
-        ui.set_file_detail("選擇檔案列以查看完整路徑與雜湊值。".into());
+        ui.set_file_detail_text(
+            message!(
+                "選擇檔案列以查看完整路徑與雜湊值。",
+                "Select a file to view its full path and hashes.",
+                "ファイルを選択するとフルパスとハッシュ値が表示されます。"
+            )
+            .into(),
+        );
 
         Self {
             settings,
+            language,
             files: Vec::new(),
             file_model,
             checks: Vec::new(),
@@ -138,7 +160,7 @@ impl App {
         }
     }
 
-    fn start(&mut self, ui: &Data<'_>, phase: Phase, job: Job, status: &str) -> bool {
+    fn start(&mut self, ui: &Data<'_>, phase: Phase, job: Job, status: Message) -> bool {
         if self.running.is_some() {
             return false;
         }
@@ -152,12 +174,19 @@ impl App {
                 ui.set_file_progress(0.0);
                 ui.set_overall_progress(0.0);
                 ui.set_overall_unknown(matches!(phase, Phase::Scan | Phase::Verify));
-                ui.set_progress_caption(status.into());
-                ui.set_notice(status.into());
+                ui.set_progress_caption_text(status.clone().into());
+                notice(ui, status);
                 true
             }
             Err(error) => {
-                notice(ui, format!("無法啟動背景作業（{error}）"));
+                notice(
+                    ui,
+                    message!(
+                        "無法啟動背景作業（{error}）",
+                        "Could not start the background task ({error})",
+                        "バックグラウンド処理を開始できませんでした（{error}）"
+                    ),
+                );
                 false
             }
         }
@@ -176,7 +205,7 @@ impl App {
                     overall,
                 }) => {
                     if !task.stop.load(Ordering::Relaxed) {
-                        ui.set_progress_caption(caption.into());
+                        ui.set_progress_caption_text(caption.into());
                         ui.set_file_progress(current);
                         ui.set_overall_unknown(overall.is_none());
                         ui.set_overall_progress(overall.unwrap_or_default());
@@ -188,19 +217,17 @@ impl App {
                             file.input.size = value.bytes;
                         }
                         file.result = Some(result);
-                        self.file_model
-                            .set_row_data(index, file.display(self.settings.upper.into()));
+                        self.file_model.set_row_data(
+                            index,
+                            file.display(self.settings.upper.into(), self.language),
+                        );
                         if as_index(ui.get_file_index()) == Some(index) {
                             self.select_file(ui, ui.get_file_index());
                         }
                     }
                 }
                 Ok(Event::Check(record)) => {
-                    self.check_model.push(row([
-                        record.line.to_string(),
-                        record.status.label().into(),
-                        record.name.clone(),
-                    ]));
+                    self.check_model.push(check_row(&record, self.language));
                     self.checks.push(record);
                 }
                 Ok(Event::Done(outcome)) => {
@@ -209,7 +236,17 @@ impl App {
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    self.finish(ui, phase, Err(io::Error::other("背景作業意外中止").into()));
+                    self.finish(
+                        ui,
+                        phase,
+                        Err(message!(
+                            "背景作業意外中止",
+                            "The background task ended unexpectedly",
+                            "バックグラウンド処理が予期せず終了しました"
+                        )
+                        .io(io::ErrorKind::Other)
+                        .into()),
+                    );
                 }
             }
         }
@@ -220,10 +257,10 @@ impl App {
         ui.set_busy(false);
         ui.set_can_cancel(false);
         ui.set_writing(false);
-        ui.set_progress_caption("".into());
+        ui.set_progress_caption_text(Message::default().into());
         match result {
             Ok(Outcome::Added(scan)) => {
-                let count = scan.files.len();
+                let status = scan_notice(&scan);
                 for input in scan.files {
                     self.files.push(FileRow {
                         input,
@@ -231,29 +268,29 @@ impl App {
                     });
                 }
                 self.refresh_files(ui);
-                let capped = if scan.limit_reached {
-                    "，已達掃描容量上限"
-                } else {
-                    ""
-                };
-                notice(
-                    ui,
-                    format!(
-                        "已加入 {count} 個檔案，略過 {} 個，重複 {} 個{capped}",
-                        scan.skipped, scan.duplicates
-                    ),
-                );
+                notice(ui, status);
             }
             Ok(Outcome::Batch { complete, failed }) => {
                 ui.set_export_ready(self.can_export());
-                notice(ui, format!("計算完成 {complete} 個，讀取失敗 {failed} 個"));
+                notice(
+                    ui,
+                    message!(
+                        "計算完成 {complete} 個，讀取失敗 {failed} 個",
+                        "Calculated: {complete} · Read errors: {failed}",
+                        "計算完了: {complete} 件、読み取りエラー: {failed} 件"
+                    ),
+                );
             }
             Ok(Outcome::Matched { exact, actual }) => {
                 ui.set_actual(hashing::display_hex(&actual, self.settings.upper.into()).into());
                 self.actual = Some(actual);
-                let status = if exact { "一致" } else { "不一致" };
-                ui.set_hash_verdict(status.into());
-                notice(ui, format!("雜湊比對完成，結果{status}"));
+                let status = if exact {
+                    message!("一致", "Match", "一致")
+                } else {
+                    message!("不一致", "Mismatch", "不一致")
+                };
+                ui.set_hash_verdict_text(status.clone().into());
+                notice(ui, status);
             }
             Ok(Outcome::Compared {
                 exact,
@@ -263,60 +300,90 @@ impl App {
                 self.pair = Some((algorithm, digests));
                 self.display_pair(ui);
                 let status = if exact {
-                    "檔案大小與雜湊值一致"
+                    message!(
+                        "檔案大小與雜湊值一致",
+                        "File sizes and hashes match",
+                        "ファイルサイズとハッシュ値が一致しました"
+                    )
                 } else {
-                    "檔案大小或雜湊值不一致"
+                    message!(
+                        "檔案大小或雜湊值不一致",
+                        "File sizes or hashes differ",
+                        "ファイルサイズまたはハッシュ値が一致しません"
+                    )
                 };
-                ui.set_pair_verdict(status.into());
+                ui.set_pair_verdict_text(status.clone().into());
                 notice(ui, status);
             }
             Ok(Outcome::Verified(counts)) => {
-                ui.set_check_summary(counts.summary().into());
+                ui.set_check_summary_text(counts.summary().into());
                 if !self.checks.is_empty() {
                     ui.set_check_index(0);
                     self.select_check(ui, 0);
                 }
                 ui.set_report_ready(true);
-                notice(ui, format!("驗證完成，共 {} 筆", self.checks.len()));
+                notice(
+                    ui,
+                    message!(
+                        "驗證完成，共 {} 筆",
+                        "Verification complete · Entries: {}",
+                        "検証完了: 全 {} 件",
+                        self.checks.len()
+                    ),
+                );
             }
             Ok(Outcome::Written(message)) => notice(ui, message),
-            Err(error) => {
-                let message = if matches!(error, HashError::Cancelled) {
-                    "作業已取消".to_owned()
-                } else {
-                    format!("無法完成（{error}）")
-                };
-                match phase {
-                    Phase::Match => ui.set_hash_verdict(message.clone().into()),
-                    Phase::Compare => ui.set_pair_verdict(message.clone().into()),
-                    Phase::Verify => {
-                        let mut counts = manifest::Counts::default();
-                        for record in &self.checks {
-                            counts.add(record.status);
-                        }
-                        let summary = if self.checks.is_empty() {
-                            message.clone()
-                        } else {
-                            format!("部分結果　{}", counts.summary())
-                        };
-                        ui.set_check_summary(summary.into());
-                        if !self.checks.is_empty() {
-                            ui.set_check_index(0);
-                            self.select_check(ui, 0);
-                        }
-                    }
-                    _ => {}
-                }
-                notice(ui, message);
-            }
+            Err(error) => self.finish_error(ui, phase, &error),
         }
+    }
+
+    fn finish_error(&self, ui: &Data<'_>, phase: Phase, error: &HashError) {
+        let message = if matches!(error, HashError::Cancelled) {
+            message!("作業已取消", "Task canceled", "処理をキャンセルしました")
+        } else {
+            error.message().map(|language, detail| {
+                message!(
+                    "無法完成（{detail}）",
+                    "Could not complete the task ({detail})",
+                    "処理を完了できませんでした（{detail}）"
+                )
+                .get(language)
+                .to_owned()
+            })
+        };
+        match phase {
+            Phase::Match => ui.set_hash_verdict_text(message.clone().into()),
+            Phase::Compare => ui.set_pair_verdict_text(message.clone().into()),
+            Phase::Verify => {
+                let mut counts = manifest::Counts::default();
+                for record in &self.checks {
+                    counts.add(record.status);
+                }
+                let summary = if self.checks.is_empty() {
+                    message.clone()
+                } else {
+                    counts.summary().map(|language, summary| match language {
+                        Language::TraditionalChinese => format!("部分結果　{summary}"),
+                        Language::Japanese => format!("途中結果　{summary}"),
+                        _ => format!("Partial results · {summary}"),
+                    })
+                };
+                ui.set_check_summary_text(summary.into());
+                if !self.checks.is_empty() {
+                    ui.set_check_index(0);
+                    self.select_check(ui, 0);
+                }
+            }
+            _ => {}
+        }
+        notice(ui, message);
     }
 
     fn refresh_files(&self, ui: &Data<'_>) {
         self.file_model.set_vec(
             self.files
                 .iter()
-                .map(|file| file.display(self.settings.upper.into()))
+                .map(|file| file.display(self.settings.upper.into(), self.language))
                 .collect::<Vec<_>>(),
         );
         ui.set_file_count(i32::try_from(self.files.len()).expect("file limit fits in i32"));
@@ -340,36 +407,89 @@ impl App {
         ui.set_file_copyable(file.is_some_and(|row| matches!(row.result, Some(Ok(_)))));
         if let Some(file) = file {
             let body = match &file.result {
-                Some(Ok(values)) => values.formatted(self.settings.upper.into()),
-                Some(Err(error)) => error.to_string(),
-                None => "待計算".to_owned(),
+                Some(Ok(values)) => Message::same(values.formatted(self.settings.upper.into())),
+                Some(Err(error)) => error.message(),
+                None => message!("待計算", "Pending", "計算待ち"),
             };
-            let detail = format!("{}\n{body}", file.input.path.display());
-            ui.set_file_detail(detail.into());
+            let detail = body.map(|_, text| format!("{}\n{text}", file.input.path.display()));
+            ui.set_file_detail_text(detail.into());
         } else {
-            ui.set_file_detail("選擇檔案列以查看完整路徑與雜湊值。".into());
+            ui.set_file_detail_text(
+                message!(
+                    "選擇檔案列以查看完整路徑與雜湊值。",
+                    "Select a file to view its full path and hashes.",
+                    "ファイルを選択するとフルパスとハッシュ値が表示されます。"
+                )
+                .into(),
+            );
         }
     }
 
     fn select_check(&self, ui: &Data<'_>, index: i32) {
         let info = as_index(index)
             .and_then(|index| self.checks.get(index))
-            .map_or_else(String::new, |row| {
-                format!(
-                    "第 {} 行　{}　{}\n{}",
-                    row.line,
-                    row.status.label(),
-                    row.name,
-                    row.details
-                )
+            .map_or_else(Message::default, |row| {
+                row.details.map(|language, details| {
+                    let status = row.status.label();
+                    let status = status.get(language);
+                    match language {
+                        Language::TraditionalChinese => {
+                            format!("第 {} 行　{status}　{}\n{details}", row.line, row.name)
+                        }
+                        Language::Japanese => {
+                            format!("{} 行目　{status}　{}\n{details}", row.line, row.name)
+                        }
+                        _ => format!("Line {} · {status} · {}\n{details}", row.line, row.name),
+                    }
+                })
             });
-        ui.set_check_detail(info.into());
+        ui.set_check_detail_text(info.into());
     }
 
     fn save(&self, ui: &Data<'_>) {
         if let Err(error) = self.settings.save() {
-            notice(ui, format!("無法儲存設定（{error}）"));
+            notice(
+                ui,
+                io_message(&error).map(|language, detail| {
+                    message!(
+                        "無法儲存設定（{detail}）",
+                        "Could not save settings ({detail})",
+                        "設定を保存できませんでした（{detail}）"
+                    )
+                    .get(language)
+                    .to_owned()
+                }),
+            );
         }
+    }
+
+    fn switch_language(&mut self, ui: &Data<'_>) {
+        let choice = Language::from_index(ui.get_language());
+        let language = choice.resolve();
+        if let Err(error) = language.select_catalog() {
+            ui.set_language(self.settings.language.index());
+            notice(
+                ui,
+                message!(
+                    "無法切換語言（{error}）",
+                    "Could not change language ({error})",
+                    "言語を切り替えられませんでした（{error}）"
+                ),
+            );
+            return;
+        }
+        self.settings.language = choice;
+        self.language = language;
+        ui.set_resolved_language(language.index());
+        for (index, file) in self.files.iter().enumerate() {
+            self.file_model
+                .set_row_data(index, file.display(self.settings.upper.into(), language));
+        }
+        for (index, record) in self.checks.iter().enumerate() {
+            self.check_model
+                .set_row_data(index, check_row(record, language));
+        }
+        self.save(ui);
     }
 
     fn update_settings(&mut self, ui: &Data<'_>) {
@@ -408,8 +528,8 @@ impl App {
         }
     }
 
-    fn dialog(&self, window: &MainWindow, title: &str) -> FileDialog {
-        let mut dialog = FileDialog::new().set_title(title);
+    fn dialog(&self, window: &MainWindow, title: &Message) -> FileDialog {
+        let mut dialog = FileDialog::new().set_title(title.get(self.language));
         dialog = window
             .window()
             .with_winit_window(|parent| dialog.clone().set_parent(parent))
@@ -426,16 +546,29 @@ impl App {
         }
         let ui = window.global::<Data<'_>>();
         let title = match target {
-            0 => "新增檔案",
-            1 => "新增資料夾",
-            2 => "選擇來源檔案",
-            3 => "選擇檔案 A",
-            4 => "選擇檔案 B",
-            5 => "選擇校驗清單",
-            6 => "選擇驗證資料夾",
+            0 => message!("新增檔案", "Add files", "ファイルを追加"),
+            1 => message!("新增資料夾", "Add folder", "フォルダーを追加"),
+            2 => message!("選擇來源檔案", "Select source file", "対象ファイルを選択"),
+            3 => message!("選擇檔案 A", "Select file A", "ファイル A を選択"),
+            4 => message!("選擇檔案 B", "Select file B", "ファイル B を選択"),
+            5 => message!(
+                "選擇校驗清單",
+                "Select checksum list",
+                "チェックサム一覧を選択"
+            ),
+            6 => message!(
+                "選擇驗證資料夾",
+                "Select folder to verify",
+                "検証対象フォルダーを選択"
+            ),
             _ => return,
         };
-        let dialog = self.dialog(window, title);
+        let folder = matches!(target, 1 | 6);
+        let mut dialog = self.dialog(window, &title);
+        if !folder {
+            let label = message!("所有檔案", "All files", "すべてのファイル");
+            dialog = dialog.add_filter(label.get(self.language), &["*"]);
+        }
         if target == 0 {
             if let Some(paths) = dialog.pick_files() {
                 if let Some(parent) = paths.first().and_then(|path| path.parent()) {
@@ -445,7 +578,6 @@ impl App {
             }
             return;
         }
-        let folder = matches!(target, 1 | 6);
         let selected = if folder {
             dialog.pick_folder()
         } else {
@@ -502,37 +634,63 @@ impl App {
             known,
             recurse: ui.get_recursive().into(),
         };
-        self.start(ui, Phase::Scan, job, "正在加入檔案…");
+        self.start(
+            ui,
+            Phase::Scan,
+            job,
+            message!(
+                "正在加入檔案…",
+                "Adding files…",
+                "ファイルを追加しています…"
+            ),
+        );
     }
 
     fn clear_actual(&mut self, ui: &Data<'_>) {
         self.actual = None;
         ui.set_actual("".into());
-        ui.set_hash_verdict("".into());
+        ui.set_hash_verdict_text(Message::default().into());
     }
 
     fn change_expected(&mut self, ui: &Data<'_>) {
         self.clear_actual(ui);
+        Self::identify_expected(ui);
+    }
+
+    fn identify_expected(ui: &Data<'_>) {
         let expected = ui.get_expected();
         let label = if let Some(algorithm) = Algorithm::identify(expected.as_str()) {
-            let legacy = if matches!(algorithm, Algorithm::Md5 | Algorithm::Sha1) {
-                "（舊格式相容）"
+            if matches!(algorithm, Algorithm::Md5 | Algorithm::Sha1) {
+                message!(
+                    "已辨識為 {}（舊格式相容）",
+                    "Detected {} (legacy compatibility)",
+                    "{} と判定しました（旧形式との互換用）",
+                    algorithm.name()
+                )
             } else {
-                ""
-            };
-            format!("已辨識為 {}{legacy}", algorithm.name())
+                message!(
+                    "已辨識為 {}",
+                    "Detected {}",
+                    "{} と判定しました",
+                    algorithm.name()
+                )
+            }
         } else if expected.is_empty() {
-            String::new()
+            Message::default()
         } else {
-            "格式錯誤，請輸入 32、40、64 或 128 個十六進位字元。".into()
+            message!(
+                "格式錯誤，請輸入 32、40、64 或 128 個十六進位字元。",
+                "Enter 32, 40, 64, or 128 hexadecimal characters.",
+                "16 進数で 32、40、64、128 文字のいずれかを入力してください。"
+            )
         };
-        ui.set_identified(label.into());
+        ui.set_identified_text(label.into());
     }
 
     fn clear_pair(&mut self, ui: &Data<'_>) {
         self.pair = None;
-        ui.set_pair_values("".into());
-        ui.set_pair_verdict("".into());
+        ui.set_pair_values_text(Message::default().into());
+        ui.set_pair_verdict_text(Message::default().into());
     }
 
     fn display_pair(&self, ui: &Data<'_>) {
@@ -555,14 +713,16 @@ impl App {
                 b.value(*algorithm).unwrap_or_default(),
                 self.settings.upper.into(),
             );
-            let values = format!(
+            let values = message!(
                 "檔案 A　{left}　{} 位元組\n{}  {left_hex}\n\n檔案 B　{right}　{} 位元組\n{}  {right_hex}",
+                "File A  {left}  {} bytes\n{}  {left_hex}\n\nFile B  {right}  {} bytes\n{}  {right_hex}",
+                "ファイル A　{left}　{} バイト\n{}  {left_hex}\n\nファイル B　{right}　{} バイト\n{}  {right_hex}",
                 a.bytes,
                 algorithm.name(),
                 b.bytes,
                 algorithm.name()
             );
-            ui.set_pair_values(values.into());
+            ui.set_pair_values_text(values.into());
         }
     }
 
@@ -571,8 +731,8 @@ impl App {
         self.check_model.set_vec(Vec::new());
         ui.set_check_index(-1);
         ui.set_report_ready(false);
-        ui.set_check_summary("".into());
-        ui.set_check_detail("".into());
+        ui.set_check_summary_text(Message::default().into());
+        ui.set_check_detail_text(Message::default().into());
     }
 
     fn run_batch(&mut self, ui: &Data<'_>) {
@@ -598,7 +758,11 @@ impl App {
             ui,
             Phase::Batch,
             Job::Batch { files, algorithms },
-            "正在計算雜湊值…",
+            message!(
+                "正在計算雜湊值…",
+                "Calculating hashes…",
+                "ハッシュ値を計算しています…"
+            ),
         ) {
             for file in &mut self.files {
                 file.result = None;
@@ -615,7 +779,7 @@ impl App {
         let expected = expected.as_str().trim();
         self.clear_actual(ui);
         let Some(algorithm) = Algorithm::identify(expected) else {
-            ui.set_hash_verdict("格式錯誤".into());
+            ui.set_hash_verdict_text(message!("格式錯誤", "Invalid format", "形式エラー").into());
             return;
         };
         self.start(
@@ -626,7 +790,11 @@ impl App {
                 algorithm,
                 expected: expected.to_owned(),
             },
-            "正在比對雜湊值…",
+            message!(
+                "正在比對雜湊值…",
+                "Checking hash…",
+                "ハッシュ値を照合しています…"
+            ),
         );
     }
 
@@ -642,7 +810,11 @@ impl App {
                 files: [a, b],
                 algorithm: algorithm(ui.get_compare_algorithm()),
             },
-            "正在讀取比對檔案…",
+            message!(
+                "正在讀取比對檔案…",
+                "Reading files for comparison…",
+                "比較するファイルを読み取っています…"
+            ),
         );
     }
 
@@ -655,14 +827,23 @@ impl App {
             ui,
             Phase::Verify,
             Job::Verify { list, directory },
-            "正在驗證清單…",
+            message!(
+                "正在驗證清單…",
+                "Verifying checksum list…",
+                "チェックサム一覧を検証しています…"
+            ),
         );
     }
 
     fn export(&mut self, window: &MainWindow) -> io::Result<()> {
         let ui = window.global::<Data<'_>>();
         if !self.can_export() {
-            return Err(io::Error::other("清單內仍有未完成計算的檔案"));
+            return Err(message!(
+                "清單內仍有未完成計算的檔案",
+                "Some files in the list still need to be hashed",
+                "一覧にハッシュ値が未計算のファイルがあります"
+            )
+            .io(io::ErrorKind::Other));
         }
         let sources: Vec<_> = self
             .files
@@ -676,7 +857,14 @@ impl App {
             return Ok(());
         }
         let Some(folder) = self
-            .dialog(window, "選擇來源檔案的共同上層資料夾")
+            .dialog(
+                window,
+                &message!(
+                    "選擇來源檔案的共同上層資料夾",
+                    "Select a folder containing all source files",
+                    "すべての対象ファイルを含む親フォルダーを選択"
+                ),
+            )
             .pick_folder()
         else {
             return Ok(());
@@ -693,7 +881,11 @@ impl App {
                     .map(|output| (kind, output))
             })
             .collect::<io::Result<Vec<_>>>()?;
-        if !confirm(window, outputs.iter().map(|(_, output)| output)) {
+        if !confirm(
+            window,
+            self.language,
+            outputs.iter().map(|(_, output)| output),
+        ) {
             return Ok(());
         }
         self.remember(&ui, &folder);
@@ -708,7 +900,16 @@ impl App {
             protected,
             upper: self.settings.upper.into(),
         };
-        self.start(&ui, Phase::Write, job, "正在匯出校驗清單…");
+        self.start(
+            &ui,
+            Phase::Write,
+            job,
+            message!(
+                "正在匯出校驗清單…",
+                "Exporting checksum lists…",
+                "チェックサム一覧をエクスポートしています…"
+            ),
+        );
         Ok(())
     }
 
@@ -718,15 +919,25 @@ impl App {
             return Ok(());
         }
         let Some(path) = self
-            .dialog(window, "匯出校驗報告")
-            .add_filter("文字檔", &["txt"])
+            .dialog(
+                window,
+                &message!(
+                    "匯出校驗報告",
+                    "Export verification report",
+                    "検証レポートをエクスポート"
+                ),
+            )
+            .add_filter(
+                message!("文字檔", "Text files", "テキスト ファイル").get(self.language),
+                &["txt"],
+            )
             .set_file_name("Hash-Tools-report.txt")
             .save_file()
         else {
             return Ok(());
         };
         let output = manifest::Output::inspect(&path)?;
-        if !confirm(window, std::iter::once(&output)) {
+        if !confirm(window, self.language, std::iter::once(&output)) {
             return Ok(());
         }
         let protected = self.list.iter().cloned().collect();
@@ -734,9 +945,19 @@ impl App {
             output,
             rows: self.checks.clone(),
             summary: ui.get_check_summary().to_string(),
+            language: self.language,
             protected,
         };
-        self.start(&ui, Phase::Write, job, "正在匯出校驗報告…");
+        self.start(
+            &ui,
+            Phase::Write,
+            job,
+            message!(
+                "正在匯出校驗報告…",
+                "Exporting verification report…",
+                "検証レポートをエクスポートしています…"
+            ),
+        );
         Ok(())
     }
 
@@ -765,7 +986,14 @@ impl App {
             {
                 running.stop.store(true, Ordering::Relaxed);
                 ui.set_can_cancel(false);
-                ui.set_progress_caption("正在取消，等候目前的檔案讀取結束…".into());
+                ui.set_progress_caption_text(
+                    message!(
+                        "正在取消，等候目前的檔案讀取結束…",
+                        "Canceling after the current read finishes…",
+                        "現在のファイルの読み取りが終わり次第、キャンセルします…"
+                    )
+                    .into(),
+                );
             }
             return;
         }
@@ -785,11 +1013,34 @@ impl App {
             2 => {
                 self.files.clear();
                 self.refresh_files(&ui);
-                notice(&ui, "已清除檔案清單");
+                notice(
+                    &ui,
+                    message!(
+                        "已清除檔案清單",
+                        "File list cleared",
+                        "ファイル一覧をクリアしました"
+                    ),
+                );
             }
-            4 => {
-                if let Err(error) = self.export(window) {
-                    notice(&ui, format!("無法匯出（{error}）"));
+            4 | 11 => {
+                let result = if action == 4 {
+                    self.export(window)
+                } else {
+                    self.report(window)
+                };
+                if let Err(error) = result {
+                    notice(
+                        &ui,
+                        io_message(&error).map(|language, detail| {
+                            message!(
+                                "無法匯出（{detail}）",
+                                "Could not export ({detail})",
+                                "エクスポートできませんでした（{detail}）"
+                            )
+                            .get(language)
+                            .to_owned()
+                        }),
+                    );
                 }
             }
             5 => self.run_match(&ui),
@@ -801,14 +1052,33 @@ impl App {
             }
             8 => self.run_compare(&ui),
             10 => self.run_verify(&ui),
-            11 => {
-                if let Err(error) = self.report(window) {
-                    notice(&ui, format!("無法匯出（{error}）"));
-                }
-            }
             _ => {}
         }
     }
+}
+
+fn scan_notice(scan: &jobs::Scan) -> Message {
+    let count = scan.files.len();
+    let skipped = scan.skipped;
+    let duplicates = scan.duplicates;
+    let capped = if scan.limit_reached {
+        message!(
+            "，已達掃描容量上限",
+            " (scan limit reached)",
+            "（スキャン上限に達しました）"
+        )
+    } else {
+        Message::default()
+    };
+    capped.map(|language, suffix| match language {
+        Language::TraditionalChinese => {
+            format!("已加入 {count} 個檔案，略過 {skipped} 個，重複 {duplicates} 個{suffix}")
+        }
+        Language::Japanese => {
+            format!("追加: {count} 件、スキップ: {skipped} 件、重複: {duplicates} 件{suffix}")
+        }
+        _ => format!("Added: {count} · Skipped: {skipped} · Duplicates: {duplicates}{suffix}"),
+    })
 }
 
 fn as_index(index: i32) -> Option<usize> {
@@ -832,18 +1102,36 @@ fn set_default(ui: &Data<'_>, kind: Algorithm) {
     ui.set_sha512(kind == Algorithm::Sha512);
 }
 
-fn notice(ui: &Data<'_>, text: impl Into<slint::SharedString>) {
-    ui.set_notice(text.into());
+fn notice(ui: &Data<'_>, text: Message) {
+    ui.set_notice_text(text.into());
 }
 
 fn copy(ui: &Data<'_>, text: String) {
     match Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
-        Ok(()) => notice(ui, "已複製到剪貼簿"),
-        Err(error) => notice(ui, format!("無法使用剪貼簿（{error}）")),
+        Ok(()) => notice(
+            ui,
+            message!(
+                "已複製到剪貼簿",
+                "Copied to clipboard",
+                "クリップボードにコピーしました"
+            ),
+        ),
+        Err(error) => notice(
+            ui,
+            message!(
+                "無法使用剪貼簿（{error}）",
+                "Could not access the clipboard ({error})",
+                "クリップボードにアクセスできませんでした（{error}）"
+            ),
+        ),
     }
 }
 
-fn confirm<'a>(window: &MainWindow, outputs: impl Iterator<Item = &'a manifest::Output>) -> bool {
+fn confirm<'a>(
+    window: &MainWindow,
+    language: Language,
+    outputs: impl Iterator<Item = &'a manifest::Output>,
+) -> bool {
     let paths: Vec<_> = outputs
         .filter(|output| output.needs_confirmation())
         .map(|output| output.path.display().to_string())
@@ -853,11 +1141,16 @@ fn confirm<'a>(window: &MainWindow, outputs: impl Iterator<Item = &'a manifest::
     }
     let dialog = MessageDialog::new()
         .set_level(MessageLevel::Warning)
-        .set_title("確認覆寫")
-        .set_description(format!(
-            "以下檔案已存在。要覆寫這些檔案嗎？\n\n{}",
-            paths.join("\n")
-        ))
+        .set_title(message!("確認覆寫", "Confirm overwrite", "上書きの確認").get(language))
+        .set_description(
+            message!(
+                "以下檔案已存在。要覆寫這些檔案嗎？\n\n{}",
+                "The following files already exist. Overwrite them?\n\n{}",
+                "次のファイルは既に存在します。上書きしますか？\n\n{}",
+                paths.join("\n")
+            )
+            .get(language),
+        )
         .set_buttons(MessageButtons::YesNo);
     let dialog = window
         .window()
@@ -866,8 +1159,8 @@ fn confirm<'a>(window: &MainWindow, outputs: impl Iterator<Item = &'a manifest::
     dialog.show() == MessageDialogResult::Yes
 }
 
-pub(crate) fn connect(window: &MainWindow) -> Timer {
-    let app = Rc::new(RefCell::new(App::new(window)));
+pub(crate) fn connect(window: &MainWindow, settings: Settings, language: Language) -> Timer {
+    let app = Rc::new(RefCell::new(App::new(window, settings, language)));
     let ui = window.global::<Data<'_>>();
 
     macro_rules! bind {
@@ -883,6 +1176,8 @@ pub(crate) fn connect(window: &MainWindow) -> Timer {
         }};
     }
 
+    bind!(on_switch_language, |app, window| app
+        .switch_language(&window.global::<Data<'_>>()));
     bind!(on_action, |app, window, index| app.action(&window, index));
     bind!(on_pick, |app, window, index| app.pick(&window, index));
     bind!(on_select_file, |app, window, index| app

@@ -1,3 +1,5 @@
+use crate::i18n::message;
+
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -24,10 +26,12 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 pub(crate) fn blocked() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
+    message!(
         "路徑超出允許範圍，或含有連結、重新解析點或特殊名稱",
+        "The path is outside the allowed folder or contains a link, reparse point, or special name",
+        "パスが許可されたフォルダーの外にあるか、リンク、再解析ポイント、特殊な名前を含んでいます"
     )
+    .io(io::ErrorKind::InvalidInput)
 }
 
 pub(crate) fn is_reparse(metadata: &std::fs::Metadata) -> bool {

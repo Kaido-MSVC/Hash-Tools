@@ -1,3 +1,5 @@
+use crate::i18n::{Language, Message, io_message, message};
+
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io;
@@ -177,6 +179,7 @@ pub(crate) enum Job {
         output: manifest::Output,
         rows: Vec<Verification>,
         summary: String,
+        language: Language,
         protected: Vec<PathBuf>,
     },
 }
@@ -197,12 +200,12 @@ pub(crate) enum Outcome {
         digests: [Digests; 2],
     },
     Verified(Counts),
-    Written(String),
+    Written(Message),
 }
 
 pub(crate) enum Event {
     Progress {
-        caption: String,
+        caption: Message,
         current: f32,
         overall: Option<f32>,
     },
@@ -279,7 +282,7 @@ impl Worker<'_> {
         done: u64,
         total: u64,
         step: Option<(u64, u64)>,
-        label: impl FnOnce() -> String,
+        label: impl FnOnce() -> Message,
     ) {
         let now = Instant::now();
         if self
@@ -292,7 +295,7 @@ impl Worker<'_> {
         let current = fraction(done, total);
         let overall = step
             .map(|(index, count)| (fraction(index, count) + current * fraction(1, count)).min(1.0));
-        let caption = format!("{}　{} / {}", label(), size(done), size(total));
+        let caption = label().map(|_, label| format!("{label}　{} / {}", size(done), size(total)));
         let _ = self.send.send(Event::Progress {
             caption,
             current,
@@ -314,7 +317,7 @@ impl Worker<'_> {
         );
         hashing::hash_file(file, algorithms, self.stop, buffer, |done, total| {
             self.progress(done, total, Some(step), || {
-                format!("{} / {count}　{}", index + 1, filename(path))
+                Message::same(format!("{} / {count}　{}", index + 1, filename(path)))
             });
         })
     }
@@ -389,7 +392,13 @@ impl Worker<'_> {
                         let _ = self.send.send(Event::Check(row));
                     }
                     VerifyEvent::Progress { line, done, total } => {
-                        self.progress(done, total, None, || format!("驗證第 {line} 行"));
+                        self.progress(done, total, None, || {
+                            message!(
+                                "驗證第 {line} 行",
+                                "Verifying line {line}",
+                                "{line} 行目を検証中"
+                            )
+                        });
                     }
                 })
                 .map(Outcome::Verified)
@@ -399,44 +408,80 @@ impl Worker<'_> {
                 sources,
                 protected,
                 upper,
-            } => {
-                let mut names = Vec::new();
-                for (kind, output) in &outputs {
-                    output.ensure_unrelated(&protected)?;
-                    let directory = output.path.parent().ok_or_else(scope::blocked)?;
-                    manifest::write_manifest(&mut io::sink(), directory, *kind, &sources, upper)?;
-                }
-                for (kind, output) in outputs {
-                    let directory = output.path.parent().ok_or_else(scope::blocked)?.to_owned();
-                    if let Err(error) = output.write(|writer| {
-                        manifest::write_manifest(writer, &directory, kind, &sources, upper)
-                    }) {
-                        let existing = if names.is_empty() {
-                            "尚未寫入清單".into()
-                        } else {
-                            format!("已寫入 {}", names.join("、"))
-                        };
-                        return Err(io::Error::other(format!(
-                            "{existing}，無法寫入 {}（{error}）",
-                            kind.manifest_name()
-                        ))
-                        .into());
-                    }
-                    names.push(kind.manifest_name());
-                }
-                Ok(Outcome::Written(format!("已匯出 {}", names.join("、"))))
-            }
+            } => Self::export(outputs, &sources, &protected, upper),
             Job::Report {
                 output,
                 rows,
                 summary,
+                language,
                 protected,
             } => {
                 output.ensure_unrelated(&protected)?;
                 output.ensure_not_verified(&rows)?;
-                output.write(|writer| manifest::write_report(writer, &rows, &summary))?;
-                Ok(Outcome::Written("已匯出校驗報告".into()))
+                output.write(|writer| manifest::write_report(writer, &rows, &summary, language))?;
+                Ok(Outcome::Written(message!(
+                    "已匯出校驗報告",
+                    "Verification report exported",
+                    "検証レポートをエクスポートしました"
+                )))
             }
         }
+    }
+
+    fn export(
+        outputs: Vec<(Algorithm, manifest::Output)>,
+        sources: &[(PathBuf, Digests)],
+        protected: &[PathBuf],
+        upper: HexCase,
+    ) -> Result<Outcome, HashError> {
+        let mut names = Vec::new();
+        for (kind, output) in &outputs {
+            output.ensure_unrelated(protected)?;
+            let directory = output.path.parent().ok_or_else(scope::blocked)?;
+            manifest::write_manifest(&mut io::sink(), directory, *kind, sources, upper)?;
+        }
+        for (kind, output) in outputs {
+            let directory = output.path.parent().ok_or_else(scope::blocked)?.to_owned();
+            if let Err(error) = output
+                .write(|writer| manifest::write_manifest(writer, &directory, kind, sources, upper))
+            {
+                let existing = if names.is_empty() {
+                    message!(
+                        "尚未寫入清單",
+                        "No lists were written",
+                        "書き込み済みの一覧はありません"
+                    )
+                } else {
+                    message!(
+                        "已寫入 {}",
+                        "Written: {}",
+                        "書き込み済み: {}",
+                        names.join(", ")
+                    )
+                };
+                let name = kind.manifest_name();
+                let details = io_message(&error);
+                let message = existing.map(|language, written| {
+                    let detail = details.get(language);
+                    match language {
+                        Language::TraditionalChinese => {
+                            format!("{written}，無法寫入 {name}（{detail}）")
+                        }
+                        Language::Japanese => {
+                            format!("{written}。{name} に書き込めませんでした（{detail}）")
+                        }
+                        _ => format!("{written}. Could not write {name} ({detail})"),
+                    }
+                });
+                return Err(message.io(io::ErrorKind::Other).into());
+            }
+            names.push(kind.manifest_name());
+        }
+        Ok(Outcome::Written(message!(
+            "已匯出 {}",
+            "Exported {}",
+            "{} をエクスポートしました",
+            names.join(", ")
+        )))
     }
 }

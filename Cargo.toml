@@ -1,6 +1,6 @@
 [package]
 name = "hash-tools"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -16,7 +16,7 @@ sha1 = { version = "=0.11.0", default-features = false }
 sha2 = { version = "=0.11.2", default-features = false }
 slint = { version = "=1.19.1", default-features = false, features = ["compat-1-18", "unstable-winit-030", "renderer-software", "accessibility"] }
 tempfile = "=3.27.0"
-windows-sys = { version = "=0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+windows-sys = { version = "=0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"
@@ -25,13 +25,13 @@ slint-build = "=1.19.1"
 strip = "debuginfo"
 # BeautifulRust lints — application variant (Kaido-MSVC)
 #
-# Source: D:\tools\BeautifulRust\lints\lints.toml (morganlinton/BeautifulRust)
+# Source: morganlinton/BeautifulRust lints/lints.toml
 # Removed library-only [lib] lints: missing_docs, missing_panics_doc,
 # missing_errors_doc, exhaustive_enums, print_stdout, print_stderr.
 #
 # Use: paste below into Cargo.toml (single crate), or rename [lints.*] to
 # [workspace.lints.*] in a workspace root and add `[lints] workspace = true` to members.
-# Also copy D:\tools\BeautifulRust\lints\clippy.toml next to Cargo.toml.
+# Also copy BeautifulRust lints/clippy.toml next to Cargo.toml.
 # Requires `rust-version = "1.81"` or later in [package] (allow_attributes lints).
 # CI: cargo clippy --all-targets --all-features -- -D warnings
 

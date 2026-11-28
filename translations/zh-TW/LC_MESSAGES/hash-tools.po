@@ -1,0 +1,217 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh-TW\n"
+
+msgid "Actual hash"
+msgstr "實際雜湊值"
+
+msgid "Add files…"
+msgstr "新增檔案…"
+
+msgid "Add folder…"
+msgstr "新增資料夾…"
+
+msgid "Algorithm"
+msgstr "演算法"
+
+msgid "All paths in the list must be inside the selected local folder."
+msgstr "清單中的路徑必須位於所選的本機資料夾內。"
+
+msgid "Appearance"
+msgstr "外觀"
+
+msgid "Back to settings"
+msgstr "返回設定"
+
+msgid "Browse…"
+msgstr "瀏覽…"
+
+msgid "Calculate"
+msgstr "雜湊計算"
+
+msgid "Calculate hashes"
+msgstr "開始計算"
+
+msgid "Cancel task"
+msgstr "取消作業"
+
+msgid "Checksum list"
+msgstr "校驗清單"
+
+msgid "Clear"
+msgstr "清除"
+
+msgid "Clear list"
+msgstr "清除清單"
+
+msgid "Compare"
+msgstr "開始比對"
+
+msgid "Compare files"
+msgstr "檔案比對"
+
+msgid "Comparison algorithm"
+msgstr "比對使用的演算法"
+
+msgid "Copy"
+msgstr "複製"
+
+msgid "Copy result"
+msgstr "複製結果"
+
+msgid "Cut"
+msgstr "剪下"
+
+msgid "Dark"
+msgstr "深色"
+
+msgid "Default algorithm"
+msgstr "預設演算法"
+
+msgid "Details of the selected verification result"
+msgstr "所選校驗項目的詳細結果"
+
+msgid "Drag files or folders here"
+msgstr "將檔案或資料夾拖曳到這裡"
+
+msgid "Drop to add to the list"
+msgstr "放開以加入清單"
+
+msgid "Expected hash"
+msgstr "預期雜湊值"
+
+msgid "Export checksum lists…"
+msgstr "匯出校驗清單…"
+
+msgid "Export report…"
+msgstr "匯出報告…"
+
+msgid "File"
+msgstr "檔案"
+
+msgid "File A"
+msgstr "檔案 A"
+
+msgid "File B"
+msgstr "檔案 B"
+
+msgid "File name"
+msgstr "檔名"
+
+msgid "File sizes and hashes"
+msgstr "檔案大小及雜湊值"
+
+msgid "Files to hash"
+msgstr "待計算檔案"
+
+msgid "Files: {0}"
+msgstr "{0} 個檔案"
+
+msgid "Folder to verify"
+msgstr "驗證資料夾"
+
+msgid "Full path and hashes of the selected file"
+msgstr "所選檔案的完整路徑與雜湊值"
+
+msgid "Hash"
+msgstr "雜湊值"
+
+msgid "Include subfolders"
+msgstr "包含子資料夾"
+
+msgid "Include subfolders when adding folders"
+msgstr "新增資料夾時包含子資料夾"
+
+msgid "Language"
+msgstr "語言"
+
+msgid "Light"
+msgstr "淺色"
+
+msgid "Line"
+msgstr "行號"
+
+msgid "MD5 and SHA-1 are for legacy compatibility."
+msgstr "MD5 與 SHA-1 僅供舊格式相容。"
+
+msgid "MD5 and SHA-1 are for legacy compatibility. Use SHA-256 or SHA-512 for security checks."
+msgstr "MD5 與 SHA-1 僅供舊格式相容，安全性驗證請使用 SHA-256 或 SHA-512。"
+
+msgid "Match hash"
+msgstr "雜湊比對"
+
+msgid "No file or folder selected"
+msgstr "尚未選擇"
+
+msgid "Overall"
+msgstr "整體"
+
+msgid "Paste"
+msgstr "貼上"
+
+msgid "Paste an MD5, SHA-1, SHA-256, or SHA-512 hash"
+msgstr "貼上 MD5、SHA-1、SHA-256 或 SHA-512"
+
+msgid "Project license and third-party notices"
+msgstr "完整專案授權與第三方授權說明"
+
+msgid "Ready"
+msgstr "就緒"
+
+msgid "Redo"
+msgstr "重做"
+
+msgid "Remember the last folder used"
+msgstr "記住上次使用的資料夾"
+
+msgid "Remove selected"
+msgstr "移除選取"
+
+msgid "Result"
+msgstr "結果"
+
+msgid "Select All"
+msgstr "全選"
+
+msgid "Select…"
+msgstr "選擇…"
+
+msgid "Settings & About"
+msgstr "設定與關於"
+
+msgid "Size"
+msgstr "大小"
+
+msgid "Source file"
+msgstr "來源檔案"
+
+msgid "Status"
+msgstr "狀態"
+
+msgid "System Default"
+msgstr "跟隨系統"
+
+msgid "Undo"
+msgstr "復原"
+
+msgid "Use uppercase hashes in the app and exports"
+msgstr "使用大寫顯示及匯出雜湊值"
+
+msgid "Verification results"
+msgstr "驗證結果"
+
+msgid "Verify"
+msgstr "開始驗證"
+
+msgid "Verify list"
+msgstr "清單驗證"
+
+msgid "Version {}"
+msgstr "版本 {}"
+
+msgid "View licenses"
+msgstr "檢視授權資訊"
+
+msgid "© 2026 Kaido-MSVC · Source code licensed under MIT"
+msgstr "© 2026 Kaido-MSVC　專案原始碼採 MIT 授權"

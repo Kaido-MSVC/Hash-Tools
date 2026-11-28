@@ -1,3 +1,5 @@
+use crate::i18n::{Language, Message, io_message, message};
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::windows::ffi::OsStrExt;
@@ -121,14 +123,14 @@ pub(crate) enum Status {
 }
 
 impl Status {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> Message {
         match self {
-            Self::Pass => "通過",
-            Self::Mismatch => "不一致",
-            Self::Missing => "檔案不存在",
-            Self::Read => "讀取失敗",
-            Self::Format => "格式錯誤",
-            Self::Blocked => "已阻擋",
+            Self::Pass => message!("通過", "Passed", "一致"),
+            Self::Mismatch => message!("不一致", "Mismatch", "不一致"),
+            Self::Missing => message!("檔案不存在", "File missing", "ファイルなし"),
+            Self::Read => message!("讀取失敗", "Read error", "読み取りエラー"),
+            Self::Format => message!("格式錯誤", "Invalid format", "形式エラー"),
+            Self::Blocked => message!("已阻擋", "Blocked", "ブロック済み"),
         }
     }
 
@@ -150,7 +152,7 @@ pub(crate) struct Verification {
     pub(crate) name: String,
     identity: Option<FileId>,
     pub(crate) status: Status,
-    pub(crate) details: String,
+    pub(crate) details: Message,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -161,10 +163,12 @@ impl Counts {
         self.0[status.index()] += 1;
     }
 
-    pub(crate) fn summary(self) -> String {
+    pub(crate) fn summary(self) -> Message {
         let [pass, mismatch, missing, read, format, blocked] = self.0;
-        format!(
-            "通過 {pass}　不一致 {mismatch}　不存在 {missing}　讀取失敗 {read}　格式錯誤 {format}　已阻擋 {blocked}"
+        message!(
+            "通過 {pass}　不一致 {mismatch}　不存在 {missing}　讀取失敗 {read}　格式錯誤 {format}　已阻擋 {blocked}",
+            "Passed: {pass} · Mismatch: {mismatch} · Missing: {missing} · Read errors: {read} · Invalid: {format} · Blocked: {blocked}",
+            "一致: {pass}　不一致: {mismatch}　なし: {missing}　読み取りエラー: {read}　形式エラー: {format}　ブロック: {blocked}"
         )
     }
 }
@@ -180,7 +184,7 @@ fn verify_entry(
     stop: &AtomicBool,
     buffer: &mut [u8],
     progress: impl FnMut(u64, u64),
-) -> (Status, String, Option<FileId>) {
+) -> (Status, Message, Option<FileId>) {
     let opened = safe_components(&entry.name).and_then(|components| root.open_file(&components));
     let file = match opened {
         Ok(opened) => opened,
@@ -191,7 +195,7 @@ fn verify_entry(
                 (io::ErrorKind::NotFound, _) => Status::Missing,
                 _ => Status::Read,
             };
-            return (status, error.to_string(), None);
+            return (status, io_message(&error), None);
         }
     };
     match hashing::hash_file(&file.file, &[entry.algorithm], stop, buffer, progress) {
@@ -206,15 +210,17 @@ fn verify_entry(
             };
             (
                 status,
-                format!(
+                message!(
                     "{}　預期 {}\n實際 {actual}",
+                    "{}  Expected: {}\nActual: {actual}",
+                    "{}　期待値: {}\n実際: {actual}",
                     entry.algorithm.name(),
                     entry.expected
                 ),
                 Some(file.id),
             )
         }
-        Err(error) => (Status::Read, error.to_string(), Some(file.id)),
+        Err(error) => (Status::Read, error.message(), Some(file.id)),
     }
 }
 
@@ -227,7 +233,13 @@ pub(crate) fn verify(
     let root = Root::open(directory)?;
     let file = hashing::open_source(list)?;
     if !file.metadata()?.is_file() || file.metadata()?.len() > MAX_MANIFEST {
-        return Err(io::Error::other("校驗清單必須為一般檔案，且不得超過 16 MiB").into());
+        return Err(message!(
+            "校驗清單必須為一般檔案，且不得超過 16 MiB",
+            "The checksum list must be a regular file no larger than 16 MiB",
+            "チェックサム一覧には 16 MiB 以下の通常のファイルを指定してください"
+        )
+        .io(io::ErrorKind::Other)
+        .into());
     }
     let mut reader = BufReader::new(file);
     let mut buffer = vec![0; hashing::BUFFER_SIZE];
@@ -249,7 +261,7 @@ pub(crate) fn verify(
         total_bytes += read;
         if read > MAX_LINE || total_bytes > MAX_MANIFEST || line > MAX_ENTRIES {
             return Err(
-                io::Error::other("校驗清單超過容量上限（16 MiB、20,000 行、每行 16 KiB）").into(),
+                message!("校驗清單超過容量上限（16 MiB、20,000 行、每行 16 KiB）", "The checksum list exceeds a limit (16 MiB, 20,000 lines, or 16 KiB per line)", "チェックサム一覧が上限（16 MiB、20,000 行、または 1 行あたり 16 KiB）を超えています").io(io::ErrorKind::Other).into(),
             );
         }
         let parsed = std::str::from_utf8(&bytes).ok().map(|text| {
@@ -285,14 +297,24 @@ pub(crate) fn verify(
                 name: String::new(),
                 identity: None,
                 status: Status::Format,
-                details: "請使用 UTF-8 與 GNU 校驗清單格式".to_owned(),
+                details: message!(
+                    "請使用 UTF-8 與 GNU 校驗清單格式",
+                    "Use UTF-8 and the GNU checksum list format",
+                    "UTF-8 と GNU チェックサム一覧形式を使用してください"
+                ),
             }
         };
         counts.add(row.status);
         emit(VerifyEvent::Row(row));
     }
     if counts.0.iter().sum::<usize>() == 0 {
-        return Err(io::Error::other("清單內沒有可驗證的項目").into());
+        return Err(message!(
+            "清單內沒有可驗證的項目",
+            "The list contains no entries to verify",
+            "一覧に検証できる項目がありません"
+        )
+        .io(io::ErrorKind::Other)
+        .into());
     }
     Ok(counts)
 }
@@ -310,10 +332,13 @@ pub(crate) fn write_manifest(
             continue;
         };
         let relative = path.strip_prefix(directory).map_err(|_| {
-            io::Error::other(format!(
+            message!(
                 "請選擇所有來源檔案的共同上層資料夾（{}）",
+                "Select a folder containing all source files ({})",
+                "すべての対象ファイルを含む親フォルダーを選択してください（{}）",
                 path.display()
-            ))
+            )
+            .io(io::ErrorKind::Other)
         })?;
         let parts: Option<Vec<_>> = relative
             .components()
@@ -324,15 +349,25 @@ pub(crate) fn write_manifest(
             .collect();
         let name = parts
             .filter(|parts| !parts.is_empty() && parts.len() <= MAX_COMPONENTS)
-            .ok_or_else(|| io::Error::other("來源包含無法寫入校驗清單的檔名"))?
+            .ok_or_else(|| {
+                message!(
+                    "來源包含無法寫入校驗清單的檔名",
+                    "A source file has a name that cannot be written to the checksum list",
+                    "チェックサム一覧に書き込めない名前の対象ファイルがあります"
+                )
+                .io(io::ErrorKind::Other)
+            })?
             .join("/");
         let length =
             u64::try_from(value.len() + 2 + name.len() + 1).expect("line length fits in x64");
         total_bytes += length;
         if length > MAX_LINE || total_bytes > MAX_MANIFEST {
-            return Err(io::Error::other(
+            return Err(message!(
                 "輸出清單超過容量上限（16 MiB、每行 16 KiB）",
-            ));
+                "The output list exceeds a limit (16 MiB or 16 KiB per line)",
+                "出力する一覧が上限（16 MiB または 1 行あたり 16 KiB）を超えています"
+            )
+            .io(io::ErrorKind::Other));
         }
         writeln!(writer, "{} *{name}", hashing::display_hex(value, upper))?;
     }
@@ -380,7 +415,12 @@ impl Output {
         if let Some(file) = self.existing
             && rows.iter().any(|row| row.identity == Some(file.id))
         {
-            return Err(io::Error::other("報告輸出與已驗證的來源檔案相同"));
+            return Err(message!(
+                "報告輸出與已驗證的來源檔案相同",
+                "The report would overwrite a verified source file",
+                "レポートの出力先が検証済みのファイルと同じです"
+            )
+            .io(io::ErrorKind::Other));
         }
         Ok(())
     }
@@ -394,7 +434,12 @@ impl Output {
                 .is_ok_and(|value| value.to_string_lossy().eq_ignore_ascii_case(&path))
                 || source.to_string_lossy().eq_ignore_ascii_case(&path)
             {
-                return Err(io::Error::other("輸出路徑與來源檔案相同"));
+                return Err(message!(
+                    "輸出路徑與來源檔案相同",
+                    "The output path is the same as a source file path",
+                    "出力先のパスが対象ファイルと同じです"
+                )
+                .io(io::ErrorKind::Other));
             }
             if let Some(expected) = self.existing {
                 let file = match File::open(source) {
@@ -403,7 +448,12 @@ impl Output {
                     Err(error) => return Err(error),
                 };
                 if scope::file_id(&file)? == expected.id {
-                    return Err(io::Error::other("輸出檔案與來源檔案指向同一份資料"));
+                    return Err(message!(
+                        "輸出檔案與來源檔案指向同一份資料",
+                        "The output and a source path refer to the same file",
+                        "出力先と対象ファイルのパスが同じファイルを指しています"
+                    )
+                    .io(io::ErrorKind::Other));
                 }
             }
         }
@@ -417,7 +467,12 @@ impl Output {
         let parent = self.path.parent().ok_or_else(scope::blocked)?;
         let directory = Root::open(parent)?;
         if directory.id()? != self.directory {
-            return Err(io::Error::other("輸出資料夾已變更，請重新選擇並確認"));
+            return Err(message!(
+                "輸出資料夾已變更，請重新選擇並確認",
+                "The output folder changed. Select it again and confirm",
+                "出力フォルダーが変更されました。選び直して確認してください"
+            )
+            .io(io::ErrorKind::Other));
         }
         if let Some(expected) = self.existing {
             replace_existing(&self.path, parent, expected, write)
@@ -457,10 +512,20 @@ fn replace_existing(
 
     // 允許 Windows 重新命名，但持有控制代碼期間不允許寫入已確認的檔案。
     let Some(file) = open_output(target, FILE_SHARE_READ | FILE_SHARE_DELETE)? else {
-        return Err(io::Error::other("輸出目標已變更，請重新選擇並確認"));
+        return Err(message!(
+            "輸出目標已變更，請重新選擇並確認",
+            "The destination file changed. Select it again and confirm",
+            "出力先のファイルが変更されました。選び直して確認してください"
+        )
+        .io(io::ErrorKind::Other));
     };
     if output_snapshot(&file)? != expected {
-        return Err(io::Error::other("輸出目標已變更，請重新選擇並確認"));
+        return Err(message!(
+            "輸出目標已變更，請重新選擇並確認",
+            "The destination file changed. Select it again and confirm",
+            "出力先のファイルが変更されました。選び直して確認してください"
+        )
+        .io(io::ErrorKind::Other));
     }
     let result = replace_with_backup(target, &staged, &backup);
     drop(file);
@@ -507,10 +572,9 @@ fn finish_replacement(
         Ok(()) if existing_file(backup).is_ok_and(|item| item == Some(expected)) => staging.close(),
         Ok(()) => {
             let folder = staging.keep();
-            Err(io::Error::other(format!(
-                "輸出已寫入，但無法確認替換的原檔。請檢查備份資料夾（{}）",
+            Err(message!("輸出已寫入，但無法確認替換的原檔。請檢查備份資料夾（{}）", "Output was written, but the replaced file could not be verified. Check the backup folder ({})", "出力しましたが、置き換え前のファイルを確認できませんでした。バックアップ フォルダーを確認してください（{}）",
                 folder.display()
-            )))
+            ).io(io::ErrorKind::Other))
         }
         Err(error)
             if fs::symlink_metadata(backup)
@@ -520,10 +584,9 @@ fn finish_replacement(
         }
         Err(error) => {
             let folder = staging.keep();
-            Err(io::Error::other(format!(
-                "無法完成覆寫（{error}）。請檢查備份資料夾（{}）",
+            Err(message!("無法完成覆寫（{error}）。請檢查備份資料夾（{}）", "Could not finish overwriting ({error}). Check the backup folder ({})", "上書きを完了できませんでした（{error}）。バックアップ フォルダーを確認してください（{}）",
                 folder.display()
-            )))
+            ).io(io::ErrorKind::Other))
         }
     }
 }
@@ -566,16 +629,22 @@ pub(crate) fn write_report(
     writer: &mut dyn Write,
     rows: &[Verification],
     summary: &str,
+    language: Language,
 ) -> io::Result<()> {
-    writeln!(writer, "Hash Tools 校驗報告\n{summary}\n")?;
+    let heading = message!(
+        "Hash Tools 校驗報告",
+        "Hash Tools Verification Report",
+        "Hash Tools 検証レポート"
+    );
+    writeln!(writer, "{}\n{summary}\n", heading.get(language))?;
     for row in rows {
         writeln!(
             writer,
             "{}\t{}\t{}\t{}",
             row.line,
-            row.status.label(),
+            row.status.label().get(language),
             row.name,
-            row.details.replace(['\t', '\r', '\n'], " ")
+            row.details.get(language).replace(['\t', '\r', '\n'], " ")
         )?;
     }
     Ok(())
@@ -585,6 +654,38 @@ pub(crate) fn write_report(
 mod tests {
     use super::{existing_file, finish_replacement, replace_with_backup};
     use std::{fs, io};
+
+    use super::{Counts, Language, Message, Status, Verification, write_report};
+
+    #[test]
+    fn report_localizes_labels_and_preserves_the_file_name() {
+        let file_name = "繁中 日本語.txt";
+        let rows = [Verification {
+            line: 1,
+            name: file_name.into(),
+            identity: None,
+            status: Status::Pass,
+            details: Message::same("SHA-256  abc123".into()),
+        }];
+        let mut counts = Counts::default();
+        counts.add(Status::Pass);
+        for (language, heading, label) in [
+            (Language::TraditionalChinese, "Hash Tools 校驗報告", "通過"),
+            (
+                Language::English,
+                "Hash Tools Verification Report",
+                "Passed",
+            ),
+            (Language::Japanese, "Hash Tools 検証レポート", "一致"),
+        ] {
+            let mut bytes = Vec::new();
+            write_report(&mut bytes, &rows, counts.summary().get(language), language)
+                .expect("write report");
+            let text = String::from_utf8(bytes).expect("valid UTF-8");
+            assert!(text.starts_with(heading));
+            assert!(text.contains(&format!("1\t{label}\t{file_name}\tSHA-256  abc123")));
+        }
+    }
 
     #[test]
     fn keeps_the_backup_when_the_displaced_file_cannot_be_confirmed() {

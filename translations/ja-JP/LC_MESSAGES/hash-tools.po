@@ -1,0 +1,217 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja-JP\n"
+
+msgid "Actual hash"
+msgstr "実際のハッシュ値"
+
+msgid "Add files…"
+msgstr "ファイルを追加…"
+
+msgid "Add folder…"
+msgstr "フォルダーを追加…"
+
+msgid "Algorithm"
+msgstr "アルゴリズム"
+
+msgid "All paths in the list must be inside the selected local folder."
+msgstr "一覧のパスはすべて、選択したローカルフォルダー内にある必要があります。"
+
+msgid "Appearance"
+msgstr "外観"
+
+msgid "Back to settings"
+msgstr "設定に戻る"
+
+msgid "Browse…"
+msgstr "参照…"
+
+msgid "Calculate"
+msgstr "ハッシュ計算"
+
+msgid "Calculate hashes"
+msgstr "計算開始"
+
+msgid "Cancel task"
+msgstr "処理をキャンセル"
+
+msgid "Checksum list"
+msgstr "チェックサム一覧"
+
+msgid "Clear"
+msgstr "クリア"
+
+msgid "Clear list"
+msgstr "一覧をクリア"
+
+msgid "Compare"
+msgstr "照合開始"
+
+msgid "Compare files"
+msgstr "ファイル比較"
+
+msgid "Comparison algorithm"
+msgstr "比較に使用するアルゴリズム"
+
+msgid "Copy"
+msgstr "コピー"
+
+msgid "Copy result"
+msgstr "結果をコピー"
+
+msgid "Cut"
+msgstr "切り取り"
+
+msgid "Dark"
+msgstr "ダーク"
+
+msgid "Default algorithm"
+msgstr "既定のアルゴリズム"
+
+msgid "Details of the selected verification result"
+msgstr "選択した検証項目の詳細"
+
+msgid "Drag files or folders here"
+msgstr "ここにファイルやフォルダーをドラッグ"
+
+msgid "Drop to add to the list"
+msgstr "ドロップして一覧に追加"
+
+msgid "Expected hash"
+msgstr "期待するハッシュ値"
+
+msgid "Export checksum lists…"
+msgstr "チェックサム一覧をエクスポート…"
+
+msgid "Export report…"
+msgstr "レポートをエクスポート…"
+
+msgid "File"
+msgstr "ファイル"
+
+msgid "File A"
+msgstr "ファイル A"
+
+msgid "File B"
+msgstr "ファイル B"
+
+msgid "File name"
+msgstr "ファイル名"
+
+msgid "File sizes and hashes"
+msgstr "ファイルサイズとハッシュ値"
+
+msgid "Files to hash"
+msgstr "計算対象のファイル"
+
+msgid "Files: {0}"
+msgstr "ファイル数: {0}"
+
+msgid "Folder to verify"
+msgstr "検証対象フォルダー"
+
+msgid "Full path and hashes of the selected file"
+msgstr "選択したファイルのフルパスとハッシュ値"
+
+msgid "Hash"
+msgstr "ハッシュ値"
+
+msgid "Include subfolders"
+msgstr "サブフォルダーを含める"
+
+msgid "Include subfolders when adding folders"
+msgstr "フォルダーの追加時にサブフォルダーを含める"
+
+msgid "Language"
+msgstr "言語"
+
+msgid "Light"
+msgstr "ライト"
+
+msgid "Line"
+msgstr "行番号"
+
+msgid "MD5 and SHA-1 are for legacy compatibility."
+msgstr "MD5 と SHA-1 は旧形式との互換性のために用意されています。"
+
+msgid "MD5 and SHA-1 are for legacy compatibility. Use SHA-256 or SHA-512 for security checks."
+msgstr "MD5 と SHA-1 は旧形式との互換用です。安全性の確認には SHA-256 または SHA-512 を使用してください。"
+
+msgid "Match hash"
+msgstr "ハッシュ照合"
+
+msgid "No file or folder selected"
+msgstr "未選択"
+
+msgid "Overall"
+msgstr "全体"
+
+msgid "Paste"
+msgstr "貼り付け"
+
+msgid "Paste an MD5, SHA-1, SHA-256, or SHA-512 hash"
+msgstr "MD5、SHA-1、SHA-256、SHA-512 のいずれかを貼り付け"
+
+msgid "Project license and third-party notices"
+msgstr "プロジェクトのライセンスと第三者のライセンス情報"
+
+msgid "Ready"
+msgstr "準備完了"
+
+msgid "Redo"
+msgstr "やり直し"
+
+msgid "Remember the last folder used"
+msgstr "最後に使用したフォルダーを記憶する"
+
+msgid "Remove selected"
+msgstr "選択項目を削除"
+
+msgid "Result"
+msgstr "結果"
+
+msgid "Select All"
+msgstr "すべて選択"
+
+msgid "Select…"
+msgstr "選択…"
+
+msgid "Settings & About"
+msgstr "設定と情報"
+
+msgid "Size"
+msgstr "サイズ"
+
+msgid "Source file"
+msgstr "対象ファイル"
+
+msgid "Status"
+msgstr "状態"
+
+msgid "System Default"
+msgstr "システム設定に従う"
+
+msgid "Undo"
+msgstr "元に戻す"
+
+msgid "Use uppercase hashes in the app and exports"
+msgstr "ハッシュ値を大文字で表示・エクスポートする"
+
+msgid "Verification results"
+msgstr "検証結果"
+
+msgid "Verify"
+msgstr "検証開始"
+
+msgid "Verify list"
+msgstr "一覧の検証"
+
+msgid "Version {}"
+msgstr "バージョン {}"
+
+msgid "View licenses"
+msgstr "ライセンスを表示"
+
+msgid "© 2026 Kaido-MSVC · Source code licensed under MIT"
+msgstr "© 2026 Kaido-MSVC · ソースコードは MIT ライセンス"

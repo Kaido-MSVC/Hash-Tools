@@ -1,3 +1,5 @@
+use crate::i18n::{Message, io_message, message};
+
 use std::fmt::{self, Write as _};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
@@ -159,19 +161,43 @@ impl From<io::Error> for HashError {
     }
 }
 
-impl fmt::Display for HashError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl HashError {
+    pub(crate) fn message(&self) -> Message {
         match self {
-            Self::Cancelled => formatter.write_str("已取消"),
-            Self::Changed => formatter.write_str("檔案在計算期間發生變更"),
+            Self::Cancelled => message!("已取消", "Canceled", "キャンセルされました"),
+            Self::Changed => message!(
+                "檔案在計算期間發生變更",
+                "The file changed while hashing",
+                "計算中にファイルが変更されました"
+            ),
             Self::Read(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                formatter.write_str("沒有檔案讀取權限")
+                message!(
+                    "沒有檔案讀取權限",
+                    "Permission to read the file was denied",
+                    "ファイルの読み取りアクセスが拒否されました"
+                )
             }
             Self::Read(error) if error.raw_os_error() == Some(32) => {
-                formatter.write_str("檔案正由其他程式寫入或鎖定")
+                message!(
+                    "檔案正由其他程式寫入或鎖定",
+                    "Another program is writing to or has locked the file",
+                    "別のアプリがファイルに書き込んでいるか、ロックしています"
+                )
             }
-            Self::Read(error) => write!(formatter, "無法讀取檔案（{error}）"),
+            Self::Read(error) => io_message(error).map(|language, detail| match language {
+                crate::i18n::Language::TraditionalChinese => format!("無法讀取檔案（{detail}）"),
+                crate::i18n::Language::Japanese => {
+                    format!("ファイルを読み取れませんでした（{detail}）")
+                }
+                _ => format!("Could not read the file ({detail})"),
+            }),
         }
+    }
+}
+
+impl fmt::Display for HashError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message().fmt(formatter)
     }
 }
 
@@ -191,7 +217,13 @@ pub(crate) fn hash_file(
 ) -> Result<Digests, HashError> {
     let before = file.metadata()?;
     if !before.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "僅支援一般檔案").into());
+        return Err(message!(
+            "僅支援一般檔案",
+            "Only regular files are supported",
+            "通常のファイルのみ対応しています"
+        )
+        .io(io::ErrorKind::InvalidInput)
+        .into());
     }
     let length = before.len();
     let modified = before.modified()?;

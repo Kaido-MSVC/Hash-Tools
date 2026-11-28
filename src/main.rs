@@ -2,6 +2,7 @@
 
 mod app;
 mod hashing;
+mod i18n;
 mod jobs;
 mod manifest;
 mod scope;
@@ -34,19 +35,29 @@ mod generated {
     slint::include_modules!();
 }
 use generated::{Data, MainWindow};
+use i18n::message;
 
 fn main() {
-    if let Err(error) = run() {
+    let settings = settings::Settings::load();
+    let language = settings.language.resolve();
+    if let Err(error) = run(settings, language) {
         rfd::MessageDialog::new()
             .set_title("Hash Tools")
             .set_level(rfd::MessageLevel::Error)
-            .set_description(format!("無法啟動雜湊工具（{error}）"))
+            .set_description(
+                message!(
+                    "無法啟動 Hash Tools（{error}）",
+                    "Could not start Hash Tools ({error})",
+                    "Hash Tools を起動できませんでした（{error}）"
+                )
+                .get(language),
+            )
             .show();
     }
 }
 
-fn run() -> Result<(), slint::PlatformError> {
-    let taskbar_icon = taskbar_icon()?;
+fn run(settings: settings::Settings, language: i18n::Language) -> Result<(), slint::PlatformError> {
+    let taskbar_icon = taskbar_icon(language)?;
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
@@ -55,16 +66,27 @@ fn run() -> Result<(), slint::PlatformError> {
         })
         .select()?;
     let window = MainWindow::new()?;
-    let _timer = app::connect(&window);
+    language
+        .select_catalog()
+        .map_err(|error| slint::PlatformError::Other(error.to_string()))?;
+    let _timer = app::connect(&window, settings, language);
     window.run()
 }
 
-fn taskbar_icon() -> Result<Icon, slint::PlatformError> {
+fn taskbar_icon(language: i18n::Language) -> Result<Icon, slint::PlatformError> {
     let image = slint::Image::load_from_svg_data(include_bytes!("../assets/hash-tools.svg"))
         .map_err(|error| slint::PlatformError::Other(error.to_string()))?;
-    let pixels = image
-        .to_rgba8()
-        .ok_or_else(|| slint::PlatformError::Other("無法轉換已內嵌的工作列圖示".into()))?;
+    let pixels = image.to_rgba8().ok_or_else(|| {
+        slint::PlatformError::Other(
+            message!(
+                "無法轉換內嵌的工作列圖示",
+                "Could not convert the embedded taskbar icon",
+                "埋め込みのタスクバーアイコンを変換できませんでした"
+            )
+            .get(language)
+            .into(),
+        )
+    })?;
     Icon::from_rgba(pixels.as_bytes().to_vec(), pixels.width(), pixels.height())
         .map_err(|error| slint::PlatformError::Other(error.to_string()))
 }
