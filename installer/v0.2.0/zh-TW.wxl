@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="zh-TW" Codepage="950">
+  <String Id="DowngradeError" Value="此帳戶已安裝較新版本的 Hash Tools，無法安裝舊版本。" />
+  <String Id="PerUserOnly" Value="此安裝程式僅支援目前使用者的安裝範圍。" />
+  <String Id="DestinationError" Value="無法安裝到磁碟根目錄或 Windows 系統目錄。請返回上一步，選擇其他資料夾。" />
+  <String Id="LaunchAfterInstall" Value="啟動 Hash Tools(&amp;L)" />
+  <String Id="MainProgram" Value="Hash Tools 與開始功能表捷徑" />
+  <String Id="DesktopShortcut" Value="桌面捷徑" />
+  <String Id="OptionsTitle" Value="安裝選項" />
+  <String Id="OptionsDescription" Value="選擇這次安裝的選用項目。" />
+  <String Id="DesktopCheckBox" Value="建立桌面捷徑(&amp;D)" />
+  <String Id="WelcomeDlgDescription" Value="版本 [ProductVersion]，發行者 [Manufacturer]。按「下一步」閱讀授權條款並選擇安裝資料夾。" />
+</WixLocalization>

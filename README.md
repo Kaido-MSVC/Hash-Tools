@@ -4,9 +4,10 @@ Hash Tools 是 Windows x64 的離線雜湊計算與驗證工具。v0.2.0 支援�
 
 ## 下載
 
-v0.2.0 目前僅提供 Windows x64 Portable ZIP。部分 Windows 環境會在 MSI 升級或解除安裝時出現 Windows Installer 1926，因此本版暫停提供 MSI。
+v0.2.0 提供 Windows x64 Portable ZIP 與 MSI。兩種封裝使用相同的 Hash Tools 執行檔。
 
 - [Portable ZIP](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.2.0/Hash-Tools-0.2.0-x64-Portable.zip)
+- [MSI 安裝程式](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.2.0/Hash-Tools-0.2.0-x64.msi)
 - [SHA256SUMS.txt](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.2.0/SHA256SUMS.txt)
 - [v0.2.0 發布說明](https://github.com/Kaido-MSVC/Hash-Tools/releases/tag/v0.2.0)
 
@@ -44,9 +45,11 @@ v0.2.0 目前僅提供 Windows x64 Portable ZIP。部分 Windows 環境會在 MS
 
 ### 從舊版 MSI 改用 Portable
 
-v0.2.0 暫停提供 MSI 原地升級。若已安裝舊版 MSI，建議先備份 `%LOCALAPPDATA%\Hash Tools` 設定資料夾，再從 Windows「已安裝的應用程式」解除安裝舊版，最後將 Portable ZIP 解壓縮到獨立資料夾並啟動。Portable 沿用同一個使用者設定位置。
+**MSI** 請在檔案總管雙擊安裝檔，由 Windows Installer 在需要時顯示 UAC 同意畫面。安裝範圍為目前使用者。可在安裝位置頁按「變更」選擇資料夾，在「安裝選項」頁選擇是否建立桌面捷徑，完成頁可勾選啟動 Hash Tools。安裝精靈使用繁體中文，應用程式語言可獨立設定。
 
-`SHA256SUMS.txt` 列出 Portable ZIP 及解壓縮後執行檔的 SHA-256。ZIP 沿用已驗收的封裝，隨附文件可能仍提及 MSI。下載及升級方式以本頁與 v0.2.0 發布說明為準。
+**升級與移除** 請使用安裝 v0.1.0 MSI 的同一個 Windows 帳戶執行 v0.2.0 MSI，安裝精靈預設沿用舊版位置。可在 Windows「已安裝的應用程式」解除安裝。使用者偏好存於 `%LOCALAPPDATA%\Hash Tools`，Portable 與 MSI 共用這個位置。
+
+`SHA256SUMS.txt` 列出 MSI 與 Portable ZIP 的 SHA-256。ZIP 沿用 v0.2.0 發布時的原始封裝，下載與升級方式以本頁和 v0.2.0 發布說明為準。
 
 ## 安全性及相容性
 

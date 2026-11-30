@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Hash Tools v0.2.0 MSI。
+  - 安裝範圍沿用 v0.1.0 的 perUser，UpgradeCode 不變。建置腳本會清除摘要資訊的
+    「不需提升權限」位元，由 Windows Installer 以標準 UAC 執行交易。
+  - 不含任何 DLL／EXE 自訂動作；只使用 WiX 標準 UI 與 Windows Installer 內建動作。
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Hash Tools" Manufacturer="Kaido-MSVC" Version="$(var.AppVersion)"
+           Scope="perUser" UpgradeCode="F320D94D-F6C1-4A88-842A-C8B12CF501F7"
+           ProductCode="9D01E22C-88CB-4C19-A42C-337A1CA51EAD"
+           Language="1028" InstallerVersion="500" Compressed="yes">
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="!(loc.DowngradeError)" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Launch Condition="NOT ALLUSERS" Message="!(loc.PerUserOnly)" />
+    <Property Id="MsiLogging" Value="voicewarmupx" />
+
+    <!--
+      缺失 1 修正：升級對象只能來自 FindRelatedProducts。
+      在 FindRelatedProducts 之前清空 WIX_UPGRADE_DETECTED（引用未定義屬性即為空值），
+      使命令列或轉換檔傳入的值無法進入 RemoveExistingProducts。
+    -->
+    <SetProperty Id="WIX_UPGRADE_DETECTED" Action="HashToolsResetUpgradeList"
+                 Value="[HASH_TOOLS_UNDEFINED]" Before="FindRelatedProducts" Sequence="both" />
+
+    <Icon Id="HashTools.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="HashTools.ico" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+
+    <!--
+      缺失 2 修正：維護模式（修復／移除）的目的地只採用 Windows Installer 對本產品
+      主程式元件的註冊位置，不讀取使用者可寫入的 HKCU 值，也不接受外部 INSTALLFOLDER。
+    -->
+    <Property Id="HASH_TOOLS_INSTALLED_DIR">
+      <ComponentSearch Id="FindInstalledHashTools" Guid="{C808CF7B-7AA4-47C0-A8E8-C295B0AC4A7C}" Type="file" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Action="HashToolsMaintenanceFolder" Value="[HASH_TOOLS_INSTALLED_DIR]"
+                 Before="CostFinalize" Sequence="both" Condition="Installed AND HASH_TOOLS_INSTALLED_DIR" />
+
+    <!--
+      v0.1.0 只在 HKCU 記錄安裝位置。此值僅在 FindRelatedProducts 確認同一 UpgradeCode、
+      同一使用者範圍的舊版存在時，作為安裝精靈的預設位置；使用者仍可在安裝位置頁確認或變更。
+      v0.2.0 起不再寫入此值，後續版本改用上方的 ComponentSearch。
+    -->
+    <Property Id="HASH_TOOLS_V010_DIR">
+      <RegistrySearch Id="FindV010Location" Root="HKCU"
+                      Key="Software\Kaido-MSVC\HashTools\Installer"
+                      Name="InstallLocation" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Action="HashToolsUpgradeFolder" Value="[HASH_TOOLS_V010_DIR]"
+                 Before="CostFinalize" Sequence="both"
+                 Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND HASH_TOOLS_V010_DIR AND NOT INSTALLFOLDER" />
+
+    <!-- 磁碟根目錄與 Windows 目錄以內建錯誤動作阻擋，於任何寫入前結束安裝。 -->
+    <CustomAction Id="HashToolsRejectFolder" Error="!(loc.DestinationError)" />
+    <InstallExecuteSequence>
+      <Custom Action="HashToolsRejectFolder" After="CostFinalize"
+              Condition="NOT Installed AND (INSTALLFOLDER &gt;&gt; &quot;:\&quot; OR INSTALLFOLDER ~&lt;&lt; WindowsFolder)" />
+    </InstallExecuteSequence>
+    <SetProperty Id="ARPINSTALLLOCATION" After="CostFinalize" Sequence="execute"
+                 Value="[INSTALLFOLDER]" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+
+    <!-- 安裝精靈 -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UIRef Id="HashToolsInstallerOptions" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.LaunchAfterInstall)" />
+    <!-- 由安裝精靈的使用者端程序啟動；從檔案總管執行時為一般權限，不繼承提升後的交易權限。 -->
+    <CustomAction Id="LaunchHashTools" FileRef="AppExe" ExeCommand=""
+                  Execute="immediate" Return="asyncNoWait" Impersonate="yes" />
+    <!-- 升級時，依 MigrateFeatureStates 移轉的舊版功能狀態預先勾選桌面捷徑。 -->
+    <SetProperty Id="HashToolsCreateDesktop" Action="HashToolsReadDesktopState" Value="1"
+                 After="MigrateFeatureStates" Sequence="ui" Condition="&amp;DesktopLinkFeature = 3" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Hash Tools App">
+        <Component Id="MainExe" Guid="C808CF7B-7AA4-47C0-A8E8-C295B0AC4A7C">
+          <File Id="AppExe" Source="$(var.StageDir)\HashTools.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="AppDocs" Guid="F587B494-795B-45A4-A586-ECF02AB601AA">
+          <File Source="$(var.StageDir)\README.md" />
+          <File Source="$(var.StageDir)\LICENSE" />
+          <File Source="$(var.StageDir)\CHANGELOG.md" />
+          <File Source="$(var.StageDir)\THIRD-PARTY-NOTICES.md" />
+          <RemoveFolder Id="RemoveAppFolder" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\Kaido-MSVC\HashTools\Installer"
+                         Name="AppFiles" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+        <Directory Id="LicenseDir" Name="licenses">
+          <Component Id="LicenseFiles" Guid="643B11C4-80CD-4929-A7CE-ECF3378A63EA">
+            <File Source="$(var.StageDir)\licenses\THIRD-PARTY-LICENSES.txt" />
+            <File Source="$(var.StageDir)\licenses\components.tsv" />
+            <RemoveFolder Id="RemoveLicenseFolder" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\Kaido-MSVC\HashTools\Installer"
+                           Name="Notices" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartShortcut" Guid="0C7E8DF0-E16F-41ED-9BFB-857D2A1B54F1">
+        <Shortcut Id="StartMenuLink" Name="Hash Tools" Target="[INSTALLFOLDER]HashTools.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="HashTools.ico" IconIndex="0" />
+        <RegistryValue Root="HKCU" Key="Software\Kaido-MSVC\HashTools\Installer"
+                       Name="StartShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="D7140397-B464-4295-B25A-72F2B14043EA">
+        <Shortcut Id="DesktopLink" Name="Hash Tools" Target="[INSTALLFOLDER]HashTools.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="HashTools.ico" IconIndex="0" />
+        <RegistryValue Root="HKCU" Key="Software\Kaido-MSVC\HashTools\Installer"
+                       Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <!-- 功能 Id 與 v0.1.0 相同，讓 MigrateFeatureStates 沿用桌面捷徑選擇。 -->
+    <Feature Id="MainProgram" Title="!(loc.MainProgram)" Level="1" AllowAbsent="no" AllowAdvertise="no">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="AppDocs" />
+      <ComponentRef Id="LicenseFiles" />
+      <ComponentRef Id="StartShortcut" />
+    </Feature>
+    <Feature Id="DesktopLinkFeature" Title="!(loc.DesktopShortcut)" Level="2" AllowAdvertise="no">
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <UI Id="HashToolsInstallerOptions">
+      <Dialog Id="HashToolsOptionsDlg" Width="370" Height="270" Title="[ProductName]">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes"
+                 Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="16" Transparent="yes"
+                 NoPrefix="yes" Text="{\WixUI_Font_Title}!(loc.OptionsTitle)" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="285" Height="17" Transparent="yes"
+                 NoPrefix="yes" Text="!(loc.OptionsDescription)" />
+        <Control Id="DesktopCheckBox" Type="CheckBox" X="25" Y="70" Width="315" Height="17"
+                 Property="HashToolsCreateDesktop" CheckBoxValue="1" Text="!(loc.DesktopCheckBox)" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="AddLocal" Value="DesktopLinkFeature" Order="1" Condition="HashToolsCreateDesktop" />
+          <Publish Event="Remove" Value="DesktopLinkFeature" Order="2" Condition="NOT HashToolsCreateDesktop" />
+          <Publish Event="SpawnDialog" Value="HashToolsBadFolderDlg" Order="3"
+                   Condition="INSTALLFOLDER &gt;&gt; &quot;:\&quot; OR INSTALLFOLDER ~&lt;&lt; WindowsFolder" />
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="4"
+                   Condition="NOT (INSTALLFOLDER &gt;&gt; &quot;:\&quot; OR INSTALLFOLDER ~&lt;&lt; WindowsFolder)" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="HashToolsBadFolderDlg" Width="260" Height="95" Title="[ProductName]">
+        <Control Id="Text" Type="Text" X="20" Y="12" Width="220" Height="50" NoPrefix="yes"
+                 Text="!(loc.DestinationError)" />
+        <Control Id="OK" Type="PushButton" X="102" Y="70" Width="56" Height="17" Default="yes" Cancel="yes"
+                 Text="!(loc.WixUIOK)">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+
+      <!--
+        WiX 7 的 InstallDirDlg 以原生 CheckTargetPath 驗證路徑，失敗時停止後續事件。
+        後發布的 NewDialog 優先於 WixUI_InstallDir 預設的 VerifyReadyDlg。
+      -->
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="HashToolsOptionsDlg"
+               Order="5" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="HashToolsOptionsDlg"
+               Order="3" Condition="NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchHashTools"
+               Order="1" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed AND UILevel = 5" />
+    </UI>
+  </Fragment>
+</Wix>

@@ -6,4 +6,4 @@ Hash Tools 自有原始碼採 MIT 授權。Windows x64 版本內含由 Rust、Sl
 - MD5、SHA-1、SHA-2 與 Digest 由 RustCrypto 提供，各套件採 MIT 或 Apache-2.0 雙授權。
 - Windows 系統 API 與系統字型由作業系統提供。
 - MSVC C 執行階段採靜態連結。套件未附獨立的 VC++ Redistributable、CRT 動態連結程式庫、Windows SDK 或字型檔。Microsoft 元件適用原廠條款。 [Microsoft Visual Studio 授權目錄](https://visualstudio.microsoft.com/license-terms/) [官方再散布清單](https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution)
-- MSI 內含 WiX 7.0.0 標準安裝介面，適用 Microsoft Reciprocal License。安裝位置檢查元件由專案原始碼建置，適用 MIT 授權。
+- MSI 內含 WiX 7.0.1 標準安裝介面，適用 Microsoft Reciprocal License。安裝程式不含其他自訂動作元件。 [WiX 7.0.1 原始碼](https://github.com/wixtoolset/wix/tree/v7.0.1)
