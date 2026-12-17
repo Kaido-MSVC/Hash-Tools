@@ -84,6 +84,12 @@ cargo audit
 cargo deny --locked check licenses
 ```
 
+封裝 Portable ZIP 與 MSI 另需 Python、WiX 7.0.1 與 WixToolset.UI.wixext 7.0.1。授權條文資料夾須含 MIT.txt、Apache-2.0.txt、MS-RL.txt 等 SPDX 條文，可用 `-LicensesDir` 指定，或設定環境變數 `HASHTOOLS_LICENSES_DIR`。產物輸出到 `dist/v<版本>-rc-<時間>`。
+
+```powershell
+pwsh -File scripts/package.ps1 -LicensesDir <授權條文資料夾>
+```
+
 本版預先建置的 Portable ZIP 使用 Rust 1.100.1，並附上第三方元件版本及授權聲明。
 
 ## 授權
