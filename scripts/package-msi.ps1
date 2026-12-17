@@ -53,6 +53,8 @@ function Invoke-Validate([string]$Msi) {
 function Set-InstallerElevation([string]$Msi) {
     # WiX 4 以後的 perUser 套件會在 Word Count 設定「不需提升權限」位元 (8)。
     # 清除此位元後維持 ALLUSERS 未設定，由 Windows Installer 以標準 UAC 提升交易。
+    # v0.1.0 未提升權限。升級中途失敗時，復原動作無法寫回舊版產品登錄（錯誤 1401、1406），
+    # 之後的移除與重新安裝也會失敗，因此保留提升。
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $database = $installer.OpenDatabase($Msi, 1)
     $summary = $database.SummaryInformation(1)

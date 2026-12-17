@@ -3,13 +3,13 @@
   Hash Tools v0.3.0 MSI。
   - 安裝範圍沿用 v0.1.0 的 perUser，UpgradeCode 不變。建置腳本會清除摘要資訊的
     「不需提升權限」位元，由 Windows Installer 以標準 UAC 執行交易。
+  - 不指定 ProductCode，由 WiX 在每次建置時自動產生。已發布的 MSI 不得重建後替換。
   - 不含任何 DLL／EXE 自訂動作；只使用 WiX 標準 UI 與 Windows Installer 內建動作。
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Hash Tools" Manufacturer="Kaido-MSVC" Version="$(var.AppVersion)"
            Scope="perUser" UpgradeCode="F320D94D-F6C1-4A88-842A-C8B12CF501F7"
-           ProductCode="44B43A77-2D91-4A4E-ADB2-F5C53061B5CA"
            Language="1033" InstallerVersion="500" Compressed="yes">
     <!-- v0.2.0 以前的 ProductLanguage 為 1028。忽略語言才能偵測並移除舊版。 -->
     <MajorUpgrade Schedule="afterInstallInitialize" IgnoreLanguage="yes"
