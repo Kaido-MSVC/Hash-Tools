@@ -135,8 +135,8 @@ msgstr "行番号"
 msgid "MD5 and SHA-1 are for legacy compatibility."
 msgstr "MD5 と SHA-1 は旧形式との互換性のために用意されています。"
 
-msgid "MD5 and SHA-1 are for legacy compatibility. Use SHA-256 or SHA-512 for security checks."
-msgstr "MD5 と SHA-1 は旧形式との互換用です。安全性の確認には SHA-256 または SHA-512 を使用してください。"
+msgid "MD5 and SHA-1 are for legacy compatibility. Use SHA-256, SHA-512, or SHA3-256 for security checks."
+msgstr "MD5 と SHA-1 は旧形式との互換用です。安全性の確認には SHA-256、SHA-512、または SHA3-256 を使用してください。"
 
 msgid "Match hash"
 msgstr "ハッシュ照合"
@@ -150,8 +150,8 @@ msgstr "全体"
 msgid "Paste"
 msgstr "貼り付け"
 
-msgid "Paste an MD5, SHA-1, SHA-256, or SHA-512 hash"
-msgstr "MD5、SHA-1、SHA-256、SHA-512 のいずれかを貼り付け"
+msgid "Paste an MD5, SHA-1, SHA-256, SHA-512, or SHA3-256 hash"
+msgstr "MD5、SHA-1、SHA-256、SHA-512、SHA3-256 のいずれかを貼り付け"
 
 msgid "Project license and third-party notices"
 msgstr "プロジェクトのライセンスと第三者のライセンス情報"

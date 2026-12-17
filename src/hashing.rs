@@ -11,6 +11,7 @@ use digest::Digest;
 use md5::Md5;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
+use sha3::Sha3_256;
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,10 +21,17 @@ pub(crate) enum Algorithm {
     #[default]
     Sha256,
     Sha512,
+    Sha3_256,
 }
 
 impl Algorithm {
-    pub(crate) const ALL: [Self; 4] = [Self::Md5, Self::Sha1, Self::Sha256, Self::Sha512];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Md5,
+        Self::Sha1,
+        Self::Sha256,
+        Self::Sha512,
+        Self::Sha3_256,
+    ];
 
     pub(crate) fn index(self) -> usize {
         match self {
@@ -31,11 +39,12 @@ impl Algorithm {
             Self::Sha1 => 1,
             Self::Sha256 => 2,
             Self::Sha512 => 3,
+            Self::Sha3_256 => 4,
         }
     }
 
     pub(crate) fn name(self) -> &'static str {
-        ["MD5", "SHA-1", "SHA-256", "SHA-512"][self.index()]
+        ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256"][self.index()]
     }
 
     pub(crate) fn manifest_name(self) -> &'static str {
@@ -44,20 +53,43 @@ impl Algorithm {
             "SHA1SUMS.txt",
             "SHA256SUMS.txt",
             "SHA512SUMS.txt",
+            "SHA3-256SUMS.txt",
         ][self.index()]
     }
 
-    pub(crate) fn identify(input: &str) -> Option<Self> {
+    /// Lists the algorithms whose digests have the form of `input`, most common first.
+    ///
+    /// SHA-256 and SHA3-256 digests have the same length, so 64 digits yield both.
+    pub(crate) fn candidates(input: &str) -> &'static [Self] {
         let input = input.trim();
         if !input.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return None;
+            return &[];
         }
         match input.len() {
-            32 => Some(Self::Md5),
-            40 => Some(Self::Sha1),
-            64 => Some(Self::Sha256),
-            128 => Some(Self::Sha512),
-            _ => None,
+            32 => &[Self::Md5],
+            40 => &[Self::Sha1],
+            64 => &[Self::Sha256, Self::Sha3_256],
+            128 => &[Self::Sha512],
+            _ => &[],
+        }
+    }
+
+    /// Chooses the meaning of 64-digit entries from a checksum list's file name.
+    ///
+    /// GNU untagged lists do not name their algorithm. Names such as `SHA3-256SUMS.txt`
+    /// and `file.iso.sha3-256` select SHA3-256; every other list keeps meaning SHA-256.
+    pub(crate) fn for_list(list: &Path) -> Self {
+        let name: String = list
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .filter(|ch| !matches!(ch, '-' | '_'))
+            .collect();
+        if name.to_ascii_lowercase().contains("sha3256") {
+            Self::Sha3_256
+        } else {
+            Self::Sha256
         }
     }
 }
@@ -67,6 +99,7 @@ enum Hasher {
     Sha1(Sha1),
     Sha256(Sha256),
     Sha512(Sha512),
+    Sha3_256(Sha3_256),
 }
 
 impl Hasher {
@@ -76,6 +109,7 @@ impl Hasher {
             Algorithm::Sha1 => Self::Sha1(Sha1::new()),
             Algorithm::Sha256 => Self::Sha256(Sha256::new()),
             Algorithm::Sha512 => Self::Sha512(Sha512::new()),
+            Algorithm::Sha3_256 => Self::Sha3_256(Sha3_256::new()),
         }
     }
 
@@ -85,6 +119,7 @@ impl Hasher {
             Self::Sha1(state) => state.update(bytes),
             Self::Sha256(state) => state.update(bytes),
             Self::Sha512(state) => state.update(bytes),
+            Self::Sha3_256(state) => state.update(bytes),
         }
     }
 
@@ -101,6 +136,7 @@ impl Hasher {
             Self::Sha1(state) => hex(&state.finalize()),
             Self::Sha256(state) => hex(&state.finalize()),
             Self::Sha512(state) => hex(&state.finalize()),
+            Self::Sha3_256(state) => hex(&state.finalize()),
         }
     }
 }

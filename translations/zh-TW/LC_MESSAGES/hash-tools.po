@@ -135,8 +135,8 @@ msgstr "行號"
 msgid "MD5 and SHA-1 are for legacy compatibility."
 msgstr "MD5 與 SHA-1 僅供舊格式相容。"
 
-msgid "MD5 and SHA-1 are for legacy compatibility. Use SHA-256 or SHA-512 for security checks."
-msgstr "MD5 與 SHA-1 僅供舊格式相容，安全性驗證請使用 SHA-256 或 SHA-512。"
+msgid "MD5 and SHA-1 are for legacy compatibility. Use SHA-256, SHA-512, or SHA3-256 for security checks."
+msgstr "MD5 與 SHA-1 僅供舊格式相容，安全性驗證請使用 SHA-256、SHA-512 或 SHA3-256。"
 
 msgid "Match hash"
 msgstr "雜湊比對"
@@ -150,8 +150,8 @@ msgstr "整體"
 msgid "Paste"
 msgstr "貼上"
 
-msgid "Paste an MD5, SHA-1, SHA-256, or SHA-512 hash"
-msgstr "貼上 MD5、SHA-1、SHA-256 或 SHA-512"
+msgid "Paste an MD5, SHA-1, SHA-256, SHA-512, or SHA3-256 hash"
+msgstr "貼上 MD5、SHA-1、SHA-256、SHA-512 或 SHA3-256"
 
 msgid "Project license and third-party notices"
 msgstr "完整專案授權與第三方授權說明"

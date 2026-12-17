@@ -1,23 +1,25 @@
 ﻿#Requires -Version 7.0
 <#
-  建置 Hash Tools v0.2.0 Windows x64 MSI。
+  建置 Hash Tools v0.3.0 Windows x64 MSI。
   - EXE 與文件直接取自已發布的 Portable ZIP，並以 SHA-256 核對。
   - 不編譯任何自訂動作；僅使用 WiX 7.0.1 與 WixToolset.UI.wixext 7.0.1。
   - 產物輸出到尚未存在的資料夾，不覆寫既有候選或 Portable ZIP。
 #>
 [CmdletBinding()]
 param(
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot ('../dist/_local/msi-test-' + (Get-Date -Format 'yyyyMMdd-HHmmss')))
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot ('../dist/_local/msi-test-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))),
+    [string]$PortablePath = (Join-Path $PSScriptRoot '../dist/v0.3.0/Hash-Tools-0.3.0-x64-Portable.zip'),
+    # 預設值為 dist/v0.3.0 定版 ZIP 與其 EXE 的 SHA-256。重新產生 ZIP 後必須同步更新。
+    [string]$PortableHash = 'd67e6d66d33a46a054c4ea3f991ef3e9a758db84b552db525c7c9a46bd2f6f8d',
+    [string]$ExeHash = '0eb36d8183cb80098e6456ae1438459fb24665a17764467d4bd7608113c50f8d'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$installerSource = Join-Path $root 'installer/v0.2.0'
-$portableName = 'Hash-Tools-0.2.0-x64-Portable.zip'
-$portableHash = '12582fb6ba148446ad63922e51b1bd7b74e81754c4b85f17d191f28063b35bb4'
-$exeHash = '1cc1c915ebb46fc0d20c258ed03df2a1ccd6179b9cd3ff8e09c9631af59c89a6'
-$portable = Join-Path $root "dist/v0.2.0/$portableName"
-$msiName = 'Hash-Tools-0.2.0-x64.msi'
+$installerSource = Join-Path $root 'installer/v0.3.0'
+$portableName = 'Hash-Tools-0.3.0-x64-Portable.zip'
+$portable = $PortablePath
+$msiName = 'Hash-Tools-0.3.0-x64.msi'
 $wixVersion = '7.0.1'
 $licenseBank = 'D:/licenses'
 # ICE38：主程式元件改以檔案作為 KeyPath，讓維護模式可由 Windows Installer 註冊取得安裝位置。
@@ -140,9 +142,9 @@ $rtfText = $license.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}').
 
 $builtMsi = Join-Path $work $msiName
 $wixArgs = @(
-    'build', '-arch', 'x64', '-ext', "WixToolset.UI.wixext/$wixVersion", '-culture', 'zh-TW',
-    '-loc', (Join-Path $installerSource 'zh-TW.wxl'),
-    '-d', "StageDir=$stage", '-d', 'AppVersion=0.2.0', '-d', "LicenseRtf=$rtf",
+    'build', '-arch', 'x64', '-ext', "WixToolset.UI.wixext/$wixVersion", '-culture', 'en-US',
+    '-loc', (Join-Path $installerSource 'en-US.wxl'),
+    '-d', "StageDir=$stage", '-d', 'AppVersion=0.3.0', '-d', "LicenseRtf=$rtf",
     '-d', "IconPath=$(Join-Path $root 'assets/hash-tools.ico')",
     '-pdbtype', 'none', '-out', $builtMsi, (Join-Path $installerSource 'hash-tools.wxs')
 )

@@ -281,11 +281,11 @@ impl App {
                     ),
                 );
             }
-            Ok(Outcome::Matched { exact, actual }) => {
+            Ok(Outcome::Matched { matched, actual }) => {
                 ui.set_actual(hashing::display_hex(&actual, self.settings.upper.into()).into());
                 self.actual = Some(actual);
-                let status = if exact {
-                    message!("一致", "Match", "一致")
+                let status = if let Some(algorithm) = matched {
+                    message!("一致（{}）", "Match ({})", "一致（{}）", algorithm.name())
                 } else {
                     message!("不一致", "Mismatch", "不一致")
                 };
@@ -659,30 +659,32 @@ impl App {
 
     fn identify_expected(ui: &Data<'_>) {
         let expected = ui.get_expected();
-        let label = if let Some(algorithm) = Algorithm::identify(expected.as_str()) {
-            if matches!(algorithm, Algorithm::Md5 | Algorithm::Sha1) {
-                message!(
-                    "已辨識為 {}（舊格式相容）",
-                    "Detected {} (legacy compatibility)",
-                    "{} と判定しました（旧形式との互換用）",
-                    algorithm.name()
-                )
-            } else {
-                message!(
-                    "已辨識為 {}",
-                    "Detected {}",
-                    "{} と判定しました",
-                    algorithm.name()
-                )
-            }
-        } else if expected.is_empty() {
-            Message::default()
-        } else {
-            message!(
+        let label = match Algorithm::candidates(expected.as_str()) {
+            [algorithm @ (Algorithm::Md5 | Algorithm::Sha1)] => message!(
+                "已辨識為 {}（舊格式相容）",
+                "Detected {} (legacy compatibility)",
+                "{} と判定しました（旧形式との互換用）",
+                algorithm.name()
+            ),
+            [algorithm] => message!(
+                "已辨識為 {}",
+                "Detected {}",
+                "{} と判定しました",
+                algorithm.name()
+            ),
+            [first, second, ..] => message!(
+                "可能為 {} 或 {}，比對時會同時檢查。",
+                "This may be {} or {}. Both will be checked.",
+                "{} または {} の可能性があります。照合時に両方を確認します。",
+                first.name(),
+                second.name()
+            ),
+            [] if expected.is_empty() => Message::default(),
+            [] => message!(
                 "格式錯誤，請輸入 32、40、64 或 128 個十六進位字元。",
                 "Enter 32, 40, 64, or 128 hexadecimal characters.",
                 "16 進数で 32、40、64、128 文字のいずれかを入力してください。"
-            )
+            ),
         };
         ui.set_identified_text(label.into());
     }
@@ -743,6 +745,7 @@ impl App {
                 ui.get_sha1(),
                 ui.get_sha256(),
                 ui.get_sha512(),
+                ui.get_sha3_256(),
             ])
             .filter_map(|(kind, chosen)| chosen.then_some(kind))
             .collect::<Vec<_>>();
@@ -778,16 +781,17 @@ impl App {
         let expected = ui.get_expected();
         let expected = expected.as_str().trim();
         self.clear_actual(ui);
-        let Some(algorithm) = Algorithm::identify(expected) else {
+        let algorithms = Algorithm::candidates(expected);
+        if algorithms.is_empty() {
             ui.set_hash_verdict_text(message!("格式錯誤", "Invalid format", "形式エラー").into());
             return;
-        };
+        }
         self.start(
             ui,
             Phase::Match,
             Job::Match {
                 path,
-                algorithm,
+                algorithms,
                 expected: expected.to_owned(),
             },
             message!(
@@ -1100,6 +1104,7 @@ fn set_default(ui: &Data<'_>, kind: Algorithm) {
     ui.set_sha1(kind == Algorithm::Sha1);
     ui.set_sha256(kind == Algorithm::Sha256);
     ui.set_sha512(kind == Algorithm::Sha512);
+    ui.set_sha3_256(kind == Algorithm::Sha3_256);
 }
 
 fn notice(ui: &Data<'_>, text: Message) {

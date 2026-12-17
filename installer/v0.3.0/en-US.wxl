@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US" Codepage="1252">
+  <String Id="DowngradeError" Value="A newer version of Hash Tools is already installed for this account. The older version cannot be installed." />
+  <String Id="PerUserOnly" Value="This installer supports installation for the current user only." />
+  <String Id="DestinationError" Value="Hash Tools cannot be installed in a drive root or the Windows folder. Go back and choose another folder." />
+  <String Id="LaunchAfterInstall" Value="&amp;Launch Hash Tools" />
+  <String Id="MainProgram" Value="Hash Tools and Start menu shortcut" />
+  <String Id="DesktopShortcut" Value="Desktop shortcut" />
+  <String Id="OptionsTitle" Value="Installation options" />
+  <String Id="OptionsDescription" Value="Choose the optional items for this installation." />
+  <String Id="DesktopCheckBox" Value="Create a &amp;desktop shortcut" />
+  <String Id="WelcomeDlgDescription" Value="Version [ProductVersion], published by [Manufacturer]. Click Next to read the license terms and choose an installation folder." />
+</WixLocalization>

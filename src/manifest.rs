@@ -1,7 +1,7 @@
 use crate::i18n::{Language, Message, io_message, message};
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
@@ -28,7 +28,7 @@ struct Entry<'a> {
     name: String,
 }
 
-fn parse_entry(line: &str) -> Option<Entry<'_>> {
+fn parse_entry(line: &str, preferred: Algorithm) -> Option<Entry<'_>> {
     let (line, escaped) = line
         .strip_prefix('\\')
         .map_or((line, false), |rest| (rest, true));
@@ -36,7 +36,12 @@ fn parse_entry(line: &str) -> Option<Entry<'_>> {
     if expected != expected.trim() {
         return None;
     }
-    let algorithm = Algorithm::identify(expected)?;
+    let candidates = Algorithm::candidates(expected);
+    let algorithm = if candidates.contains(&preferred) {
+        preferred
+    } else {
+        *candidates.first()?
+    };
     let name = marked.strip_prefix([' ', '*'])?;
     if name.is_empty() {
         return None;
@@ -183,7 +188,7 @@ fn verify_entry(
     entry: &Entry<'_>,
     stop: &AtomicBool,
     buffer: &mut [u8],
-    progress: impl FnMut(u64, u64),
+    mut progress: impl FnMut(u64, u64),
 ) -> (Status, Message, Option<FileId>) {
     let opened = safe_components(&entry.name).and_then(|components| root.open_file(&components));
     let file = match opened {
@@ -198,7 +203,7 @@ fn verify_entry(
             return (status, io_message(&error), None);
         }
     };
-    match hashing::hash_file(&file.file, &[entry.algorithm], stop, buffer, progress) {
+    match hashing::hash_file(&file.file, &[entry.algorithm], stop, buffer, &mut progress) {
         Ok(digests) => {
             let actual = digests
                 .value(entry.algorithm)
@@ -206,6 +211,22 @@ fn verify_entry(
             let status = if actual.eq_ignore_ascii_case(entry.expected) {
                 Status::Pass
             } else {
+                // Entries carry SHA-256 only when the list name does not select SHA3-256.
+                if entry.algorithm == Algorithm::Sha256 {
+                    match matches_sha3(&file.file, entry.expected, stop, buffer, progress) {
+                        Ok(true) => {
+                            let details = message!(
+                                "符合 SHA3-256（清單檔名未標明演算法）\nSHA3-256  {}",
+                                "Matches SHA3-256 (the list name doesn't specify the algorithm)\nSHA3-256  {}",
+                                "SHA3-256 と一致（一覧のファイル名にアルゴリズムの指定がありません）\nSHA3-256  {}",
+                                entry.expected
+                            );
+                            return (Status::Pass, details, Some(file.id));
+                        }
+                        Ok(false) => {}
+                        Err(error) => return (Status::Read, error.message(), Some(file.id)),
+                    }
+                }
                 Status::Mismatch
             };
             (
@@ -222,6 +243,21 @@ fn verify_entry(
         }
         Err(error) => (Status::Read, error.message(), Some(file.id)),
     }
+}
+
+/// Rereads `file` from the start to check whether `expected` is its SHA3-256 digest.
+fn matches_sha3(
+    mut file: &File,
+    expected: &str,
+    stop: &AtomicBool,
+    buffer: &mut [u8],
+    progress: impl FnMut(u64, u64),
+) -> Result<bool, HashError> {
+    file.rewind()?;
+    let digests = hashing::hash_file(file, &[Algorithm::Sha3_256], stop, buffer, progress)?;
+    Ok(digests
+        .value(Algorithm::Sha3_256)
+        .is_some_and(|actual| actual.eq_ignore_ascii_case(expected)))
 }
 
 pub(crate) fn verify(
@@ -241,6 +277,7 @@ pub(crate) fn verify(
         .io(io::ErrorKind::Other)
         .into());
     }
+    let preferred = Algorithm::for_list(list);
     let mut reader = BufReader::new(file);
     let mut buffer = vec![0; hashing::BUFFER_SIZE];
     let mut counts = Counts::default();
@@ -276,7 +313,7 @@ pub(crate) fn verify(
         if parsed.is_some_and(|text| text.trim().is_empty() || text.starts_with('#')) {
             continue;
         }
-        let row = if let Some(entry) = parsed.and_then(parse_entry) {
+        let row = if let Some(entry) = parsed.and_then(|text| parse_entry(text, preferred)) {
             let (status, details, identity) =
                 verify_entry(&root, &entry, stop, &mut buffer, |done, total| {
                     emit(VerifyEvent::Progress { line, done, total });

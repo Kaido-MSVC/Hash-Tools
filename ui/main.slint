@@ -19,6 +19,7 @@ export global Data {
     in-out property <bool> sha1;
     in-out property <bool> sha256: true;
     in-out property <bool> sha512;
+    in-out property <bool> sha3-256;
     in-out property <bool> recursive;
     in-out property <bool> upper;
     in-out property <bool> remember: true;
@@ -130,6 +131,7 @@ component BatchPage inherits VerticalLayout {
         CheckBox { text: "SHA-1"; checked <=> Data.sha1; enabled: !Data.busy; }
         CheckBox { text: "SHA-256"; checked <=> Data.sha256; enabled: !Data.busy; }
         CheckBox { text: "SHA-512"; checked <=> Data.sha512; enabled: !Data.busy; }
+        CheckBox { text: "SHA3-256"; checked <=> Data.sha3-256; enabled: !Data.busy; }
         Rectangle { horizontal-stretch: 1; }
         CheckBox {
             text: @tr("Include subfolders");
@@ -138,7 +140,7 @@ component BatchPage inherits VerticalLayout {
             toggled => { Data.save-settings(); }
         }
     }
-    Caption { text: @tr("MD5 and SHA-1 are for legacy compatibility. Use SHA-256 or SHA-512 for security checks."); }
+    Caption { text: @tr("MD5 and SHA-1 are for legacy compatibility. Use SHA-256, SHA-512, or SHA3-256 for security checks."); }
     HorizontalLayout {
         spacing: 8px;
         Caption { text: @tr("Files: {0}", Data.file-count); font-weight: 650; horizontal-stretch: 1; }
@@ -163,7 +165,7 @@ component BatchPage inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 8px;
-        Button { text: @tr("Calculate hashes"); primary: true; enabled: !Data.busy && Data.file-count > 0 && (Data.md5 || Data.sha1 || Data.sha256 || Data.sha512); clicked => { Data.action(0); } }
+        Button { text: @tr("Calculate hashes"); primary: true; enabled: !Data.busy && Data.file-count > 0 && (Data.md5 || Data.sha1 || Data.sha256 || Data.sha512 || Data.sha3-256); clicked => { Data.action(0); } }
         Rectangle { horizontal-stretch: 1; }
         Button { text: @tr("Copy result"); enabled: Data.file-copyable; clicked => { Data.action(3); } }
         Button { text: @tr("Export checksum lists…"); enabled: !Data.busy && Data.export-ready; clicked => { Data.action(4); } }
@@ -177,7 +179,7 @@ component HashPage inherits VerticalLayout {
     Caption { text: @tr("Expected hash"); font-weight: 650; }
     LineEdit {
         text <=> Data.expected;
-        placeholder-text: @tr("Paste an MD5, SHA-1, SHA-256, or SHA-512 hash");
+        placeholder-text: @tr("Paste an MD5, SHA-1, SHA-256, SHA-512, or SHA3-256 hash");
         accessible-label: @tr("Expected hash");
         read-only: Data.busy;
         edited => { Data.expected-edited(); }
@@ -209,7 +211,7 @@ component ComparePage inherits VerticalLayout {
         spacing: 10px;
         Caption { text: @tr("Algorithm"); width: 96px; }
         ComboBox {
-            model: ["MD5", "SHA-1", "SHA-256", "SHA-512"];
+            model: ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256"];
             current-index <=> Data.compare-algorithm;
             enabled: !Data.busy;
             accessible-label: @tr("Comparison algorithm");
@@ -289,7 +291,7 @@ component SettingsPage inherits VerticalLayout {
             spacing: 10px;
             Caption { text: @tr("Default algorithm"); width: 132px; }
             ComboBox {
-                model: ["MD5", "SHA-1", "SHA-256", "SHA-512"];
+                model: ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256"];
                 current-index <=> Data.default-algorithm;
                 enabled: !Data.busy;
                 accessible-label: @tr("Default algorithm");

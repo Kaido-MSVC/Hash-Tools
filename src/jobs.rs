@@ -158,7 +158,7 @@ pub(crate) enum Job {
     },
     Match {
         path: PathBuf,
-        algorithm: Algorithm,
+        algorithms: &'static [Algorithm],
         expected: String,
     },
     Compare {
@@ -191,7 +191,7 @@ pub(crate) enum Outcome {
         failed: usize,
     },
     Matched {
-        exact: bool,
+        matched: Option<Algorithm>,
         actual: String,
     },
     Compared {
@@ -357,16 +357,26 @@ impl Worker<'_> {
             Job::Batch { files, algorithms } => self.batch(&files, &algorithms),
             Job::Match {
                 path,
-                algorithm,
+                algorithms,
                 expected,
             } => {
                 let mut buffer = vec![0; hashing::BUFFER_SIZE];
                 let file = hashing::open_source(&path)?;
-                let mut digests =
-                    self.calculate((&path, &file), &[algorithm], &mut buffer, 0, 1)?;
-                let (_, actual) = digests.values.pop().expect("one algorithm is requested");
+                let digests = self.calculate((&path, &file), algorithms, &mut buffer, 0, 1)?;
+                let found = digests
+                    .values
+                    .iter()
+                    .find(|(_, value)| value.eq_ignore_ascii_case(&expected));
+                let actual = match (found, digests.values.as_slice()) {
+                    (Some((_, value)), _) | (None, [(_, value)]) => value.clone(),
+                    (None, values) => values
+                        .iter()
+                        .map(|(kind, value)| format!("{}  {value}", kind.name()))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                };
                 Ok(Outcome::Matched {
-                    exact: actual.eq_ignore_ascii_case(&expected),
+                    matched: found.map(|(kind, _)| *kind),
                     actual,
                 })
             }

@@ -7,21 +7,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::hashing::{self, Algorithm, Digests, HashError, HexCase};
+use crate::i18n::Language;
 use crate::jobs::{Event, Job, Outcome, Traversal};
 use crate::manifest::{self, Output, Status, VerifyEvent};
 use crate::scope::Root;
 
-const EMPTY: [&str; 4] = [
+const EMPTY: [&str; 5] = [
     "d41d8cd98f00b204e9800998ecf8427e",
     "da39a3ee5e6b4b0d3255bfef95601890afd80709",
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+    "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
 ];
-const ABC: [&str; 4] = [
+const ABC: [&str; 5] = [
     "900150983cd24fb0d6963f7d28e17f72",
     "a9993e364706816aba3e25717850c26c9cd0d89d",
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
     "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+    "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
 ];
 
 fn digest(path: &Path, algorithms: &[Algorithm]) -> Digests {
@@ -52,7 +55,7 @@ fn a_late_cancellation_disregards_queued_success() {
     fs::write(&file, b"abc").expect("fixture");
     let task = Job::Match {
         path: file.clone(),
-        algorithm: Algorithm::Sha256,
+        algorithms: &[Algorithm::Sha256],
         expected: ABC[2].into(),
     }
     .start()
@@ -63,7 +66,13 @@ fn a_late_cancellation_disregards_queued_success() {
             .recv_timeout(Duration::from_secs(10))
             .expect("worker reports")
         {
-            assert!(matches!(result, Ok(Outcome::Matched { exact: true, .. })));
+            assert!(matches!(
+                result,
+                Ok(Outcome::Matched {
+                    matched: Some(Algorithm::Sha256),
+                    ..
+                })
+            ));
             task.stop.store(true, Ordering::Relaxed);
             assert!(matches!(task.finish(result), Err(HashError::Cancelled)));
             break;
@@ -126,7 +135,7 @@ fn standard_vectors_and_hash_detection() {
         for (algorithm, value) in Algorithm::ALL.into_iter().zip(expected) {
             assert_eq!(result.value(algorithm), Some(value));
             let upper = format!("   {}\t", value.to_ascii_uppercase());
-            assert_eq!(Algorithm::identify(&upper), Some(algorithm));
+            assert!(Algorithm::candidates(&upper).contains(&algorithm));
         }
     }
     for bad in [
@@ -135,7 +144,7 @@ fn standard_vectors_and_hash_detection() {
         &"Z".repeat(64),
         &format!("{} {}", "f".repeat(30), "f".repeat(33)),
     ] {
-        assert_eq!(Algorithm::identify(bad), None);
+        assert_eq!(Algorithm::candidates(bad), []);
     }
 }
 
@@ -183,12 +192,26 @@ fn batch_compare_and_match_use_the_worker() {
             failed: 1
         }
     ));
-    let result = outcome(Job::Match {
-        path: a.clone(),
-        algorithm: Algorithm::Sha256,
-        expected: ABC[2].to_ascii_uppercase(),
-    });
-    assert!(matches!(result, Outcome::Matched { exact: true, .. }));
+    for (expected, kind) in [
+        (ABC[2], Some(Algorithm::Sha256)),
+        (ABC[4], Some(Algorithm::Sha3_256)),
+        (EMPTY[4], None),
+    ] {
+        let result = outcome(Job::Match {
+            path: a.clone(),
+            algorithms: Algorithm::candidates(expected),
+            expected: expected.to_ascii_uppercase(),
+        });
+        let Outcome::Matched { matched, actual } = result else {
+            panic!("match job returns a match outcome");
+        };
+        assert_eq!(matched, kind);
+        if kind.is_some() {
+            assert_eq!(actual, expected);
+        } else {
+            assert_eq!(actual, format!("SHA-256  {}\nSHA3-256  {}", ABC[2], ABC[4]));
+        }
+    }
     let compare = || {
         outcome(Job::Compare {
             files: [a.clone(), b.clone()],
@@ -251,6 +274,59 @@ fn verify_rows(list: &Path, root: &Path) -> Vec<manifest::Verification> {
     })
     .expect("verification completes");
     rows
+}
+
+#[test]
+fn list_name_selects_the_algorithm_for_64_digit_entries() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let root = dir.path().canonicalize().expect("path");
+    fs::write(root.join("file.txt"), b"abc").expect("fixture");
+    for (name, digest, status) in [
+        ("SHA256SUMS.txt", ABC[2], Status::Pass),
+        ("checksums.txt", ABC[2], Status::Pass),
+        ("file.txt.sha3-256", ABC[4], Status::Pass),
+        ("SHA3_256SUMS", ABC[4], Status::Pass),
+        ("checksums.txt", EMPTY[4], Status::Mismatch),
+        ("SHA3-256SUMS.txt", ABC[2], Status::Mismatch),
+        ("SHA3-256SUMS.txt", ABC[3], Status::Pass),
+    ] {
+        let list = root.join(name);
+        fs::write(&list, format!("{digest}  file.txt\n")).expect("list");
+        assert_eq!(verify_rows(&list, &root)[0].status, status, "{name}");
+    }
+}
+
+#[test]
+fn renamed_sha3_list_passes_with_an_explanation() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let root = dir.path().canonicalize().expect("path");
+    let path = root.join("file.txt");
+    fs::write(&path, b"abc").expect("fixture");
+    let source = (path.clone(), digest(&path, &[Algorithm::Sha3_256]));
+    let list = root.join(Algorithm::Sha3_256.manifest_name());
+    let mut contents = Vec::new();
+    manifest::write_manifest(
+        &mut contents,
+        &root,
+        Algorithm::Sha3_256,
+        &[source],
+        HexCase::Lower,
+    )
+    .expect("write");
+    fs::write(&list, contents).expect("list");
+    let renamed = root.join("checksums.txt");
+    fs::rename(&list, &renamed).expect("rename the list");
+
+    let rows = verify_rows(&renamed, &root);
+    assert_eq!(rows[0].status, Status::Pass);
+    let details = rows[0].details.get(Language::English);
+    assert!(
+        details.starts_with("Matches SHA3-256 (the list name doesn't specify the algorithm)"),
+        "{details}"
+    );
+
+    fs::write(&path, b"abd").expect("change the source");
+    assert_eq!(verify_rows(&renamed, &root)[0].status, Status::Mismatch);
 }
 
 #[test]
@@ -566,16 +642,25 @@ fn large_hash_against_powershell(length: u64, tail: [u8; 3]) {
     )
     .expect("stream complete file");
     eprintln!(
-        "RustCrypto four algorithms: {} bytes in {:.3} s",
+        "RustCrypto five algorithms: {} bytes in {:.3} s",
         value.bytes,
         start.elapsed().as_secs_f64()
     );
     assert_eq!(value.bytes, length);
     for (kind, result) in value.values {
         let algo = kind.name().replace('-', "");
-        let output = Command::new("pwsh.exe").args(["-NoProfile", "-NonInteractive", "-Command",
-            "$ErrorActionPreference='Stop'; (Get-FileHash -LiteralPath $env:HASH_TOOLS_TEST_FILE -Algorithm $env:HASH_TOOLS_TEST_ALGO).Hash"])
-            .env("HASH_TOOLS_TEST_FILE", &path).env("HASH_TOOLS_TEST_ALGO", algo).output().expect("PowerShell oracle");
+        // Get-FileHash has no SHA-3 support, so that digest comes from .NET directly.
+        let script = if kind == Algorithm::Sha3_256 {
+            "$ErrorActionPreference='Stop'; $file=[IO.File]::OpenRead($env:HASH_TOOLS_TEST_FILE); [Convert]::ToHexString([Security.Cryptography.SHA3_256]::HashData($file))"
+        } else {
+            "$ErrorActionPreference='Stop'; (Get-FileHash -LiteralPath $env:HASH_TOOLS_TEST_FILE -Algorithm $env:HASH_TOOLS_TEST_ALGO).Hash"
+        };
+        let output = Command::new("pwsh.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("HASH_TOOLS_TEST_FILE", &path)
+            .env("HASH_TOOLS_TEST_ALGO", algo)
+            .output()
+            .expect("PowerShell oracle");
         assert!(
             output.status.success(),
             "PowerShell oracle failed: {}",
