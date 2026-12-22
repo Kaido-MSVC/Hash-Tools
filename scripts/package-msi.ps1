@@ -13,9 +13,9 @@ param(
     [string]$LicensesDir = $env:HASHTOOLS_LICENSES_DIR,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot ('../dist/_local/msi-test-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))),
     [string]$PortablePath = (Join-Path $PSScriptRoot "../dist/v$Version/Hash-Tools-$Version-x64-Portable.zip"),
-    # 預設值為 dist/v0.3.0 定版 ZIP 與其 EXE 的 SHA-256。重新產生 ZIP 後必須同步更新。
-    [string]$PortableHash = 'd67e6d66d33a46a054c4ea3f991ef3e9a758db84b552db525c7c9a46bd2f6f8d',
-    [string]$ExeHash = '0eb36d8183cb80098e6456ae1438459fb24665a17764467d4bd7608113c50f8d'
+    # 預設值為 dist/v0.4.0 定版 ZIP 與其 EXE 的 SHA-256。重新產生 ZIP 後必須同步更新。
+    [string]$PortableHash = '5fce6cb9f1b04b9151b190b37590f227736f1d230c027996b57d5e6e65ba4ff5',
+    [string]$ExeHash = 'e498e4ed48387932732567dd322bfd4babf452e335340231b327e0f3c105e5b5'
 )
 
 $ErrorActionPreference = 'Stop'
