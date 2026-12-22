@@ -660,20 +660,40 @@ impl App {
 
     fn identify_expected(ui: &Data<'_>) {
         let expected = ui.get_expected();
-        let label = match Algorithm::candidates(expected.as_str()) {
-            [algorithm @ (Algorithm::Md5 | Algorithm::Sha1)] => message!(
+        let chosen = match_algorithm(ui);
+        let label = match (Algorithm::choices(expected.as_str(), chosen), chosen) {
+            ([], _) if expected.is_empty() => Message::default(),
+            ([], Some(chosen)) => message!(
+                "格式錯誤，{} 需要 {} 個十六進位字元，可加 0x 開頭。",
+                "Invalid format. {} needs {} hexadecimal characters, with or without 0x.",
+                "形式エラー。{} には 16 進数 {} 文字が必要です（先頭の 0x は省略可）。",
+                chosen.name(),
+                chosen.digits()
+            ),
+            ([], None) => message!(
+                "格式錯誤，請輸入 32、40、64 或 128 個十六進位字元，可加 0x 開頭。",
+                "Enter 32, 40, 64, or 128 hexadecimal characters, with or without 0x.",
+                "16 進数で 32、40、64、128 文字のいずれかを入力してください（先頭の 0x は省略可）。"
+            ),
+            (_, Some(chosen)) => message!(
+                "只以 {} 比對。",
+                "Only {} will be checked.",
+                "{} のみで照合します。",
+                chosen.name()
+            ),
+            ([algorithm @ (Algorithm::Md5 | Algorithm::Sha1)], None) => message!(
                 "已辨識為 {}（舊格式相容）",
                 "Detected {} (legacy compatibility)",
                 "{} と判定しました（旧形式との互換用）",
                 algorithm.name()
             ),
-            [algorithm] => message!(
+            ([algorithm], None) => message!(
                 "已辨識為 {}",
                 "Detected {}",
                 "{} と判定しました",
                 algorithm.name()
             ),
-            candidates @ [_, _, ..] => message!(
+            (candidates, None) => message!(
                 "可能為 {}，比對時會全部檢查。",
                 "Possible algorithms: {}. All will be checked.",
                 "候補: {}。照合時にすべて確認します。",
@@ -682,12 +702,6 @@ impl App {
                     .map(|kind| kind.name())
                     .collect::<Vec<_>>()
                     .join(" / ")
-            ),
-            [] if expected.is_empty() => Message::default(),
-            [] => message!(
-                "格式錯誤，請輸入 32、40、64 或 128 個十六進位字元。",
-                "Enter 32, 40, 64, or 128 hexadecimal characters.",
-                "16 進数で 32、40、64、128 文字のいずれかを入力してください。"
             ),
         };
         ui.set_identified_text(label.into());
@@ -776,9 +790,8 @@ impl App {
             return;
         };
         let expected = ui.get_expected();
-        let expected = expected.as_str().trim();
         self.clear_actual(ui);
-        let algorithms = Algorithm::candidates(expected);
+        let algorithms = Algorithm::choices(expected.as_str(), match_algorithm(ui));
         if algorithms.is_empty() {
             ui.set_hash_verdict_text(message!("格式錯誤", "Invalid format", "形式エラー").into());
             return;
@@ -789,7 +802,7 @@ impl App {
             Job::Match {
                 path,
                 algorithms,
-                expected: expected.to_owned(),
+                expected: expected.into(),
             },
             message!(
                 "正在比對雜湊值…",
@@ -1092,6 +1105,12 @@ fn algorithm(index: i32) -> Algorithm {
         .unwrap_or_default()
 }
 
+/// Returns the algorithm picked on the match page, or `None` for automatic detection.
+fn match_algorithm(ui: &Data<'_>) -> Option<Algorithm> {
+    let index = as_index(ui.get_match_algorithm())?.checked_sub(1)?;
+    Algorithm::ALL.get(index).copied()
+}
+
 fn algorithm_index(value: Algorithm) -> i32 {
     i32::try_from(value.index()).expect("algorithm index fits")
 }
@@ -1133,16 +1152,20 @@ fn set_default(ui: &Data<'_>, default: Algorithm) {
 /// Panics when a label is missing, surplus, or out of order.
 fn check_algorithm_names(ui: &Data<'_>) {
     let labels: Vec<_> = ui.get_algorithm_names().iter().collect();
-    assert_eq!(
-        labels.len(),
-        Algorithm::ALL.len(),
-        "main.slint must label every algorithm: {labels:?}"
-    );
-    for (kind, label) in Algorithm::ALL.into_iter().zip(&labels) {
-        assert!(
-            label.starts_with(kind.name()),
-            "main.slint labels {kind:?} as {label:?}"
+    // The match page puts automatic detection before the algorithms.
+    let match_labels: Vec<_> = ui.get_match_algorithm_names().iter().skip(1).collect();
+    for labels in [labels, match_labels] {
+        assert_eq!(
+            labels.len(),
+            Algorithm::ALL.len(),
+            "main.slint must label every algorithm: {labels:?}"
         );
+        for (kind, label) in Algorithm::ALL.into_iter().zip(&labels) {
+            assert!(
+                label.starts_with(kind.name()),
+                "main.slint labels {kind:?} as {label:?}"
+            );
+        }
     }
 }
 

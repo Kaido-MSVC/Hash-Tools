@@ -46,6 +46,7 @@ fn parse_entry(line: &str, named: Option<Algorithm>) -> Option<Entry<'_>> {
             (*first, rest)
         }
     };
+    let expected = hashing::hex_digits(expected);
     let name = marked.strip_prefix([' ', '*'])?;
     if name.is_empty() {
         return None;

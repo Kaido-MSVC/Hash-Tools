@@ -17,6 +17,8 @@ export global Data {
     in-out property <bool> writing;
     // In the order of Algorithm::ALL. App::new checks this at startup.
     out property <[string]> algorithm-names: ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256", @tr("Keccak-256 (Ethereum)"), "BLAKE3"];
+    out property <[string]> match-algorithm-names: [@tr("Detect automatically"), algorithm-names[0], algorithm-names[1], algorithm-names[2],
+        algorithm-names[3], algorithm-names[4], algorithm-names[5], algorithm-names[6]];
     in-out property <bool> md5;
     in-out property <bool> sha1;
     in-out property <bool> sha256: true;
@@ -30,6 +32,7 @@ export global Data {
     in-out property <int> theme;
     in-out property <int> default-algorithm: 2;
     in-out property <int> compare-algorithm: 2;
+    in-out property <int> match-algorithm;
 
     in-out property <[[StandardListViewItem]]> files;
     in-out property <[[StandardListViewItem]]> checks;
@@ -195,6 +198,18 @@ component HashPage inherits VerticalLayout {
         edited => { Data.expected-edited(); }
         accepted => { if (!Data.busy) { Data.action(5); } }
     }
+    HorizontalLayout {
+        spacing: 10px;
+        Caption { text: @tr("Algorithm"); width: 96px; }
+        ComboBox {
+            model: Data.match-algorithm-names;
+            current-index <=> Data.match-algorithm;
+            enabled: !Data.busy;
+            accessible-label: @tr("Algorithm");
+            selected => { Data.expected-edited(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
     Caption { text: Data.identified; }
     HorizontalLayout {
         spacing: 8px;
@@ -203,7 +218,7 @@ component HashPage inherits VerticalLayout {
         Rectangle { horizontal-stretch: 1; }
     }
     Caption { text: @tr("Actual hash"); font-weight: 650; }
-    TextEdit { text: Data.actual; read-only: true; height: 72px; accessible-label: @tr("Actual hash"); }
+    TextEdit { text: Data.actual; read-only: true; height: 100px; accessible-label: @tr("Actual hash"); }
     HorizontalLayout {
         spacing: 8px;
         Caption { text: Data.hash-verdict; font-weight: 650; horizontal-stretch: 1; }

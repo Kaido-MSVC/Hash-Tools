@@ -72,6 +72,9 @@ msgstr "預設演算法"
 msgid "Details of the selected verification result"
 msgstr "所選校驗項目的詳細結果"
 
+msgid "Detect automatically"
+msgstr "自動辨識"
+
 msgid "Drag files or folders here"
 msgstr "將檔案或資料夾拖曳到這裡"
 

@@ -6,6 +6,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
+use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use digest::Digest;
@@ -79,7 +80,7 @@ impl Algorithm {
     ///
     /// Several algorithms produce 256-bit digests, so 64 digits yield all of them.
     pub(crate) fn candidates(input: &str) -> &'static [Self] {
-        let input = input.trim();
+        let input = hex_digits(input);
         if !input.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return &[];
         }
@@ -89,6 +90,30 @@ impl Algorithm {
             64 => &[Self::Sha256, Self::Sha3_256, Self::Keccak256, Self::Blake3],
             128 => &[Self::Sha512],
             _ => &[],
+        }
+    }
+
+    /// Lists the algorithms to try for `input`, limited to `chosen` when the user picked one.
+    ///
+    /// Returns nothing when `input` cannot be a digest of the chosen algorithm.
+    pub(crate) fn choices(input: &str, chosen: Option<Self>) -> &'static [Self] {
+        let candidates = Self::candidates(input);
+        match chosen {
+            None => candidates,
+            Some(chosen) => candidates
+                .iter()
+                .find(|kind| **kind == chosen)
+                .map_or(&[], slice::from_ref),
+        }
+    }
+
+    /// Returns the length of the digest in hexadecimal digits.
+    pub(crate) fn digits(self) -> usize {
+        match self {
+            Self::Md5 => 32,
+            Self::Sha1 => 40,
+            Self::Sha256 | Self::Sha3_256 | Self::Keccak256 | Self::Blake3 => 64,
+            Self::Sha512 => 128,
         }
     }
 
@@ -136,6 +161,15 @@ impl Algorithm {
                 .find_map(|(mention, kind)| stem.contains(mention).then_some(kind))
             })
     }
+}
+
+/// Strips surrounding spaces and the `0x` prefix that Ethereum tools add to hashes.
+pub(crate) fn hex_digits(input: &str) -> &str {
+    let input = input.trim();
+    input
+        .strip_prefix("0x")
+        .or_else(|| input.strip_prefix("0X"))
+        .unwrap_or(input)
 }
 
 enum Hasher {
@@ -223,8 +257,11 @@ impl Digests {
             .find_map(|(kind, value)| (*kind == algorithm).then_some(value.as_str()))
     }
 
-    /// Returns the algorithm whose digest equals `expected`, ignoring letter case.
+    /// Returns the algorithm whose digest equals `expected`.
+    ///
+    /// Letter case, surrounding spaces, and a `0x` prefix do not matter.
     pub(crate) fn find(&self, expected: &str) -> Option<Algorithm> {
+        let expected = hex_digits(expected);
         self.values
             .iter()
             .find_map(|(kind, value)| value.eq_ignore_ascii_case(expected).then_some(*kind))
