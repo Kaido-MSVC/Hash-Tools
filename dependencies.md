@@ -1,5 +1,18 @@
 # 相依套件更新紀錄
 
+## 2026-12-22（v0.4.0，未發布）
+
+實際工具鏈：rustc 1.100.1、cargo 1.100.1、stable-x86_64-pc-windows-msvc。專案最低 Rust 版本維持 1.95，本機沒有 1.95 工具鏈，未實際以該版本編譯。
+
+| 套件 | 舊版 | 新版 | 類型 | 原因 |
+| --- | --- | --- | --- | --- |
+| blake3 | 無 | 1.8.9 | 直接，新增 | 提供 BLAKE3。使用預設 features，未開啟 rayon 與 mmap。授權為 CC0-1.0、Apache-2.0 或 Apache-2.0 WITH LLVM-exception 擇一。 |
+| constant_time_eq | 無 | 0.6.2 | 間接，新增 | blake3 的相依套件。 |
+
+Keccak-256 使用既有的 sha3 0.12.0，沒有新增套件。其餘鎖定版本不變。
+
+`cargo audit` 沒有漏洞通報，停止維護警告仍是下節列出的 7 項。
+
 ## 2026-12-17（v0.3.0，未發布）
 
 實際工具鏈：rustc 1.100.1、cargo 1.100.1、stable-x86_64-pc-windows-msvc。專案最低 Rust 版本維持 1.95。
