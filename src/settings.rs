@@ -191,6 +191,22 @@ mod tests {
     }
 
     #[test]
+    fn every_algorithm_round_trips_as_the_default() {
+        let root = tempfile::tempdir().expect("test settings directory");
+        let path = root.path().join("settings-v1.txt");
+        for algorithm in Algorithm::ALL {
+            let settings = Settings {
+                algorithm,
+                ..Settings::default()
+            };
+            settings.save_to(&path).expect("save isolated settings");
+            let contents = fs::read_to_string(&path).expect("read saved settings");
+            let saved = Settings::parse(&contents).expect("parse saved settings");
+            assert_eq!(saved.algorithm, algorithm);
+        }
+    }
+
+    #[test]
     fn settings_reject_corruption_and_discard_forgotten_directory() {
         assert!(Settings::parse("hash-tools-settings=2\nupper=false").is_none());
         assert!(Settings::parse("hash-tools-settings=1\nupper=invalid").is_none());

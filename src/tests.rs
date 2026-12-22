@@ -152,6 +152,108 @@ fn standard_vectors_and_hash_detection() {
     }
 }
 
+/// Returns the input pattern of the official BLAKE3 `test_vectors.json`.
+fn blake3_pattern(length: usize) -> Vec<u8> {
+    (0..=250).cycle().take(length).collect()
+}
+
+#[test]
+fn keccak_and_blake3_match_published_vectors() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("vector.bin");
+    let fox = b"The quick brown fox jumps over the lazy dog".to_vec();
+    for (bytes, algorithm, expected) in [
+        (
+            fox,
+            Algorithm::Keccak256,
+            "4d741b6f1eb29cb2a9b9911c82f56fa8d73b04959d3d9d222895df6c0b28aa15",
+        ),
+        (
+            blake3_pattern(1024),
+            Algorithm::Blake3,
+            "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7",
+        ),
+        (
+            blake3_pattern(1025),
+            Algorithm::Blake3,
+            "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444",
+        ),
+        (
+            blake3_pattern(102_400),
+            Algorithm::Blake3,
+            "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085",
+        ),
+    ] {
+        fs::write(&path, bytes).expect("fixture");
+        assert_eq!(
+            digest(&path, &[algorithm]).value(algorithm),
+            Some(expected),
+            "{algorithm:?}"
+        );
+    }
+    for bytes in [b"".as_slice(), b"abc"] {
+        fs::write(&path, bytes).expect("fixture");
+        let result = digest(&path, &[Algorithm::Keccak256, Algorithm::Sha3_256]);
+        assert_ne!(
+            result.value(Algorithm::Keccak256),
+            result.value(Algorithm::Sha3_256)
+        );
+    }
+}
+
+#[test]
+fn threaded_and_sequential_updates_agree() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("large.bin");
+    // One full buffer goes to threads, and the short tail stays on the calling thread.
+    fs::write(&path, blake3_pattern(hashing::BUFFER_SIZE + 1000)).expect("fixture");
+    let file = hashing::open_source(&path).expect("fixture opens");
+    let threaded = hashing::hash_file(
+        &file,
+        &Algorithm::ALL,
+        &AtomicBool::new(false),
+        &mut vec![0; hashing::BUFFER_SIZE],
+        |_, _| {},
+    )
+    .expect("fixture hashes");
+    assert_eq!(threaded.values, digest(&path, &Algorithm::ALL).values);
+}
+
+#[test]
+fn match_accepts_0x_and_honors_the_chosen_algorithm() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("file.txt");
+    fs::write(&path, b"abc").expect("fixture");
+    let run = |expected: &str, chosen| {
+        let Outcome::Matched { matched, digests } = outcome(Job::Match {
+            path: path.clone(),
+            algorithms: Algorithm::choices(expected, chosen),
+            expected: expected.to_owned(),
+        }) else {
+            panic!("match job returns a match outcome");
+        };
+        (matched, digests.values.len())
+    };
+    for (algorithm, value) in Algorithm::ALL.into_iter().zip(ABC) {
+        assert_eq!(algorithm.digits(), value.len());
+        for expected in [
+            format!("0x{value}"),
+            format!(" 0X{} ", value.to_ascii_uppercase()),
+        ] {
+            assert_eq!(run(&expected, None), (Some(algorithm), 1), "{expected}");
+            assert_eq!(run(&expected, Some(algorithm)), (Some(algorithm), 1));
+        }
+    }
+    // The digest is right, but for another algorithm than the chosen one.
+    assert_eq!(run(ABC[4], Some(Algorithm::Keccak256)), (None, 1));
+    assert_eq!(run(&format!("0x{}", EMPTY[5]), None), (None, 4));
+
+    assert_eq!(Algorithm::choices(ABC[0], Some(Algorithm::Blake3)), []);
+    for bad in ["0x", "0x0x", &format!("0x{}", &ABC[2][2..])] {
+        assert_eq!(Algorithm::candidates(bad), [], "{bad}");
+    }
+}
+
 #[test]
 fn scan_deduplicates_and_respects_recursion() {
     let dir = tempfile::tempdir().expect("scratch");
@@ -313,8 +415,10 @@ fn list_name_selects_the_algorithm_for_64_digit_entries() {
         ("SHA3-256SUMS.txt", ABC[3], Status::Pass),
     ] {
         let list = root.join(name);
-        fs::write(&list, format!("{digest}  file.txt\n")).expect("list");
-        assert_eq!(verify_rows(&list, &root)[0].status, status, "{name}");
+        fs::write(&list, format!("{digest}  file.txt\n0x{digest}  file.txt\n")).expect("list");
+        for row in verify_rows(&list, &root) {
+            assert_eq!(row.status, status, "{name} line {}", row.line);
+        }
     }
 }
 
@@ -641,6 +745,52 @@ fn one_gib_against_powershell_get_file_hash() {
 #[ignore = "Run explicitly in release mode for the >4 GiB system-oracle check"]
 fn over_four_gib_against_powershell_get_file_hash() {
     large_hash_against_powershell((1 << 32) + 3, *b"abc");
+}
+
+/// Run with `cargo test --release one_gib_match -- --ignored --nocapture`.
+#[test]
+#[ignore = "Run explicitly in release mode to time a 1 GiB match"]
+fn one_gib_match_timing() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("large.bin");
+    let block = blake3_pattern(hashing::BUFFER_SIZE);
+    let mut fixture = File::create(&path).expect("fixture");
+    for _ in 0..1024 {
+        fixture.write_all(&block).expect("write fixture");
+    }
+    drop(fixture);
+    let file = hashing::open_source(&path).expect("fixture");
+    let candidates = Algorithm::candidates(ABC[2]);
+    // Reads below the threading threshold keep every algorithm on the calling thread.
+    let run = |label: &str, algorithms: &[Algorithm], buffer: usize| {
+        let (mut best, mut values) = (Duration::MAX, Vec::new());
+        for _ in 0..2 {
+            (&file).rewind().expect("rewind");
+            let start = Instant::now();
+            values = hashing::hash_file(
+                &file,
+                algorithms,
+                &AtomicBool::new(false),
+                &mut vec![0; buffer],
+                |_, _| {},
+            )
+            .expect("fixture hashes")
+            .values;
+            best = best.min(start.elapsed());
+        }
+        eprintln!("{label}: {:.3} s", best.as_secs_f64());
+        values
+    };
+    let sequential = run("four algorithms, one thread", candidates, 128 * 1024);
+    let threaded = run(
+        "four algorithms, threaded",
+        candidates,
+        hashing::BUFFER_SIZE,
+    );
+    assert_eq!(sequential, threaded);
+    for kind in candidates {
+        run(kind.name(), &[*kind], hashing::BUFFER_SIZE);
+    }
 }
 
 fn large_hash_against_powershell(length: u64, tail: [u8; 3]) {
