@@ -2,7 +2,7 @@
 
 ## 2026-12-22（v0.4.0，未發布）
 
-實際工具鏈：rustc 1.100.1、cargo 1.100.1、stable-x86_64-pc-windows-msvc。專案最低 Rust 版本維持 1.95，blake3 1.8.9 未宣告 rust-version，已用 1.85.0 實際編譯通過。本機沒有 1.95 工具鏈，整個專案尚未以該版本編譯。
+實際工具鏈：rustc 1.100.1、cargo 1.100.1、stable-x86_64-pc-windows-msvc。專案最低 Rust 版本維持 1.95，blake3 1.8.9 未宣告 rust-version，已用 1.85.0 實際編譯通過。整個專案已用 1.95.0 通過 cargo check --all-targets。
 
 | 套件 | 舊版 | 新版 | 類型 | 原因 |
 | --- | --- | --- | --- | --- |
