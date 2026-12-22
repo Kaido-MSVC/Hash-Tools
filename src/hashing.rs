@@ -14,8 +14,23 @@ use sha2::{Sha256, Sha512};
 use sha3::Sha3_256;
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Algorithm {
+/// Defines [`Algorithm`] and [`Algorithm::ALL`] from one list, so neither can miss a variant.
+macro_rules! algorithms {
+    ($($(#[$attribute:meta])* $variant:ident,)+) => {
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub(crate) enum Algorithm {
+            $($(#[$attribute])* $variant,)+
+        }
+
+        impl Algorithm {
+            pub(crate) const ALL: [Self; [$(stringify!($variant)),+].len()] =
+                [$(Self::$variant),+];
+        }
+    };
+}
+
+// The order is the display order. `Data.algorithm-names` in main.slint repeats it.
+algorithms! {
     Md5,
     Sha1,
     #[default]
@@ -25,36 +40,32 @@ pub(crate) enum Algorithm {
 }
 
 impl Algorithm {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Md5,
-        Self::Sha1,
-        Self::Sha256,
-        Self::Sha512,
-        Self::Sha3_256,
-    ];
-
     pub(crate) fn index(self) -> usize {
+        Self::ALL
+            .into_iter()
+            .position(|kind| kind == self)
+            .expect("ALL holds every variant")
+    }
+
+    /// Returns the fixed name used in results, reports, and the settings file.
+    pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Md5 => 0,
-            Self::Sha1 => 1,
-            Self::Sha256 => 2,
-            Self::Sha512 => 3,
-            Self::Sha3_256 => 4,
+            Self::Md5 => "MD5",
+            Self::Sha1 => "SHA-1",
+            Self::Sha256 => "SHA-256",
+            Self::Sha512 => "SHA-512",
+            Self::Sha3_256 => "SHA3-256",
         }
     }
 
-    pub(crate) fn name(self) -> &'static str {
-        ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256"][self.index()]
-    }
-
     pub(crate) fn manifest_name(self) -> &'static str {
-        [
-            "MD5SUMS.txt",
-            "SHA1SUMS.txt",
-            "SHA256SUMS.txt",
-            "SHA512SUMS.txt",
-            "SHA3-256SUMS.txt",
-        ][self.index()]
+        match self {
+            Self::Md5 => "MD5SUMS.txt",
+            Self::Sha1 => "SHA1SUMS.txt",
+            Self::Sha256 => "SHA256SUMS.txt",
+            Self::Sha512 => "SHA512SUMS.txt",
+            Self::Sha3_256 => "SHA3-256SUMS.txt",
+        }
     }
 
     /// Lists the algorithms whose digests have the form of `input`, most common first.

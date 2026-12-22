@@ -109,6 +109,7 @@ struct App {
 impl App {
     fn new(window: &MainWindow, settings: Settings, language: Language) -> Self {
         let ui = window.global::<Data<'_>>();
+        check_algorithm_names(&ui);
         ui.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
         ui.set_license_text(
             concat!(
@@ -672,12 +673,15 @@ impl App {
                 "{} と判定しました",
                 algorithm.name()
             ),
-            [first, second, ..] => message!(
-                "可能為 {} 或 {}，比對時會同時檢查。",
-                "This may be {} or {}. Both will be checked.",
-                "{} または {} の可能性があります。照合時に両方を確認します。",
-                first.name(),
-                second.name()
+            candidates @ [_, _, ..] => message!(
+                "可能為 {}，比對時會全部檢查。",
+                "Possible algorithms: {}. All will be checked.",
+                "候補: {}。照合時にすべて確認します。",
+                candidates
+                    .iter()
+                    .map(|kind| kind.name())
+                    .collect::<Vec<_>>()
+                    .join(" / ")
             ),
             [] if expected.is_empty() => Message::default(),
             [] => message!(
@@ -740,14 +744,7 @@ impl App {
     fn run_batch(&mut self, ui: &Data<'_>) {
         let algorithms = Algorithm::ALL
             .into_iter()
-            .zip([
-                ui.get_md5(),
-                ui.get_sha1(),
-                ui.get_sha256(),
-                ui.get_sha512(),
-                ui.get_sha3_256(),
-            ])
-            .filter_map(|(kind, chosen)| chosen.then_some(kind))
+            .filter(|kind| is_checked(ui, *kind))
             .collect::<Vec<_>>();
         if self.files.is_empty() || algorithms.is_empty() {
             return;
@@ -1099,12 +1096,50 @@ fn algorithm_index(value: Algorithm) -> i32 {
     i32::try_from(value.index()).expect("algorithm index fits")
 }
 
-fn set_default(ui: &Data<'_>, kind: Algorithm) {
-    ui.set_md5(kind == Algorithm::Md5);
-    ui.set_sha1(kind == Algorithm::Sha1);
-    ui.set_sha256(kind == Algorithm::Sha256);
-    ui.set_sha512(kind == Algorithm::Sha512);
-    ui.set_sha3_256(kind == Algorithm::Sha3_256);
+fn is_checked(ui: &Data<'_>, kind: Algorithm) -> bool {
+    match kind {
+        Algorithm::Md5 => ui.get_md5(),
+        Algorithm::Sha1 => ui.get_sha1(),
+        Algorithm::Sha256 => ui.get_sha256(),
+        Algorithm::Sha512 => ui.get_sha512(),
+        Algorithm::Sha3_256 => ui.get_sha3_256(),
+    }
+}
+
+fn set_default(ui: &Data<'_>, default: Algorithm) {
+    for kind in Algorithm::ALL {
+        let checked = kind == default;
+        match kind {
+            Algorithm::Md5 => ui.set_md5(checked),
+            Algorithm::Sha1 => ui.set_sha1(checked),
+            Algorithm::Sha256 => ui.set_sha256(checked),
+            Algorithm::Sha512 => ui.set_sha512(checked),
+            Algorithm::Sha3_256 => ui.set_sha3_256(checked),
+        }
+    }
+}
+
+/// Checks that the labels in main.slint line up with [`Algorithm::ALL`].
+///
+/// The drop-down lists exchange positions with Rust, so a missing or misplaced label would
+/// silently select another algorithm.
+///
+/// # Panics
+///
+/// Panics when a label is missing, surplus, or out of order.
+fn check_algorithm_names(ui: &Data<'_>) {
+    let labels: Vec<_> = ui.get_algorithm_names().iter().collect();
+    assert_eq!(
+        labels.len(),
+        Algorithm::ALL.len(),
+        "main.slint must label every algorithm: {labels:?}"
+    );
+    for (kind, label) in Algorithm::ALL.into_iter().zip(&labels) {
+        assert!(
+            label.starts_with(kind.name()),
+            "main.slint labels {kind:?} as {label:?}"
+        );
+    }
 }
 
 fn notice(ui: &Data<'_>, text: Message) {

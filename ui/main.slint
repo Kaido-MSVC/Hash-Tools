@@ -15,6 +15,8 @@ export global Data {
     in-out property <bool> can-cancel;
     in-out property <bool> dragging;
     in-out property <bool> writing;
+    // In the order of Algorithm::ALL. App::new checks this at startup.
+    out property <[string]> algorithm-names: ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256"];
     in-out property <bool> md5;
     in-out property <bool> sha1;
     in-out property <bool> sha256: true;
@@ -127,11 +129,11 @@ component BatchPage inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 12px;
-        CheckBox { text: "MD5"; checked <=> Data.md5; enabled: !Data.busy; }
-        CheckBox { text: "SHA-1"; checked <=> Data.sha1; enabled: !Data.busy; }
-        CheckBox { text: "SHA-256"; checked <=> Data.sha256; enabled: !Data.busy; }
-        CheckBox { text: "SHA-512"; checked <=> Data.sha512; enabled: !Data.busy; }
-        CheckBox { text: "SHA3-256"; checked <=> Data.sha3-256; enabled: !Data.busy; }
+        CheckBox { text: Data.algorithm-names[0]; checked <=> Data.md5; enabled: !Data.busy; }
+        CheckBox { text: Data.algorithm-names[1]; checked <=> Data.sha1; enabled: !Data.busy; }
+        CheckBox { text: Data.algorithm-names[2]; checked <=> Data.sha256; enabled: !Data.busy; }
+        CheckBox { text: Data.algorithm-names[3]; checked <=> Data.sha512; enabled: !Data.busy; }
+        CheckBox { text: Data.algorithm-names[4]; checked <=> Data.sha3-256; enabled: !Data.busy; }
         Rectangle { horizontal-stretch: 1; }
         CheckBox {
             text: @tr("Include subfolders");
@@ -211,7 +213,7 @@ component ComparePage inherits VerticalLayout {
         spacing: 10px;
         Caption { text: @tr("Algorithm"); width: 96px; }
         ComboBox {
-            model: ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256"];
+            model: Data.algorithm-names;
             current-index <=> Data.compare-algorithm;
             enabled: !Data.busy;
             accessible-label: @tr("Comparison algorithm");
@@ -291,7 +293,7 @@ component SettingsPage inherits VerticalLayout {
             spacing: 10px;
             Caption { text: @tr("Default algorithm"); width: 132px; }
             ComboBox {
-                model: ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256"];
+                model: Data.algorithm-names;
                 current-index <=> Data.default-algorithm;
                 enabled: !Data.busy;
                 accessible-label: @tr("Default algorithm");
