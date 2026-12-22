@@ -12,19 +12,21 @@ use crate::jobs::{Event, Job, Outcome, Traversal};
 use crate::manifest::{self, Output, Status, VerifyEvent};
 use crate::scope::Root;
 
-const EMPTY: [&str; 5] = [
+const EMPTY: [&str; Algorithm::ALL.len()] = [
     "d41d8cd98f00b204e9800998ecf8427e",
     "da39a3ee5e6b4b0d3255bfef95601890afd80709",
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
     "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
+    "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
 ];
-const ABC: [&str; 5] = [
+const ABC: [&str; Algorithm::ALL.len()] = [
     "900150983cd24fb0d6963f7d28e17f72",
     "a9993e364706816aba3e25717850c26c9cd0d89d",
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
     "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
     "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
+    "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45",
 ];
 
 fn digest(path: &Path, algorithms: &[Algorithm]) -> Digests {
@@ -195,6 +197,7 @@ fn batch_compare_and_match_use_the_worker() {
     for (expected, kind) in [
         (ABC[2], Some(Algorithm::Sha256)),
         (ABC[4], Some(Algorithm::Sha3_256)),
+        (ABC[5], Some(Algorithm::Keccak256)),
         (EMPTY[4], None),
     ] {
         let result = outcome(Job::Match {
@@ -202,14 +205,19 @@ fn batch_compare_and_match_use_the_worker() {
             algorithms: Algorithm::candidates(expected),
             expected: expected.to_ascii_uppercase(),
         });
-        let Outcome::Matched { matched, actual } = result else {
+        let Outcome::Matched { matched, digests } = result else {
             panic!("match job returns a match outcome");
         };
         assert_eq!(matched, kind);
+        let actual = digests.unlabeled(HexCase::Upper);
         if kind.is_some() {
-            assert_eq!(actual, expected);
+            assert_eq!(actual, expected.to_ascii_uppercase());
         } else {
-            assert_eq!(actual, format!("SHA-256  {}\nSHA3-256  {}", ABC[2], ABC[4]));
+            let lines = Algorithm::candidates(expected).iter().map(|kind| {
+                let value = ABC[kind.index()].to_ascii_uppercase();
+                format!("{}  {value}", kind.name())
+            });
+            assert_eq!(actual, lines.collect::<Vec<_>>().join("\n"));
         }
     }
     let compare = || {
@@ -286,6 +294,11 @@ fn list_name_selects_the_algorithm_for_64_digit_entries() {
         ("checksums.txt", ABC[2], Status::Pass),
         ("file.txt.sha3-256", ABC[4], Status::Pass),
         ("SHA3_256SUMS", ABC[4], Status::Pass),
+        ("file.txt.keccak256", ABC[5], Status::Pass),
+        ("checksums.txt", ABC[5], Status::Pass),
+        ("KECCAK256SUMS.txt", ABC[4], Status::Mismatch),
+        ("SHA256SUMS.txt", ABC[4], Status::Mismatch),
+        ("sha3-256-tool.zip.sha256", ABC[2], Status::Pass),
         ("checksums.txt", EMPTY[4], Status::Mismatch),
         ("SHA3-256SUMS.txt", ABC[2], Status::Mismatch),
         ("SHA3-256SUMS.txt", ABC[3], Status::Pass),
@@ -642,7 +655,7 @@ fn large_hash_against_powershell(length: u64, tail: [u8; 3]) {
     )
     .expect("stream complete file");
     eprintln!(
-        "RustCrypto five algorithms: {} bytes in {:.3} s",
+        "All algorithms: {} bytes in {:.3} s",
         value.bytes,
         start.elapsed().as_secs_f64()
     );
@@ -650,7 +663,9 @@ fn large_hash_against_powershell(length: u64, tail: [u8; 3]) {
     for (kind, result) in value.values {
         let algo = kind.name().replace('-', "");
         // Get-FileHash has no SHA-3 support, so that digest comes from .NET directly.
-        let script = if kind == Algorithm::Sha3_256 {
+        let script = if kind == Algorithm::Keccak256 {
+            continue; // Neither PowerShell nor .NET provides it. The published vectors cover it.
+        } else if kind == Algorithm::Sha3_256 {
             "$ErrorActionPreference='Stop'; $file=[IO.File]::OpenRead($env:HASH_TOOLS_TEST_FILE); [Convert]::ToHexString([Security.Cryptography.SHA3_256]::HashData($file))"
         } else {
             "$ErrorActionPreference='Stop'; (Get-FileHash -LiteralPath $env:HASH_TOOLS_TEST_FILE -Algorithm $env:HASH_TOOLS_TEST_ALGO).Hash"

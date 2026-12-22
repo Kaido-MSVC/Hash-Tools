@@ -123,6 +123,9 @@ msgstr "包含子資料夾"
 msgid "Include subfolders when adding folders"
 msgstr "新增資料夾時包含子資料夾"
 
+msgid "Keccak-256 (Ethereum)"
+msgstr "Keccak-256（以太坊）"
+
 msgid "Language"
 msgstr "語言"
 
@@ -150,8 +153,8 @@ msgstr "整體"
 msgid "Paste"
 msgstr "貼上"
 
-msgid "Paste an MD5, SHA-1, SHA-256, SHA-512, or SHA3-256 hash"
-msgstr "貼上 MD5、SHA-1、SHA-256、SHA-512 或 SHA3-256"
+msgid "Paste an MD5, SHA-1, SHA-256, SHA-512, SHA3-256, or Keccak-256 hash"
+msgstr "貼上 MD5、SHA-1、SHA-256、SHA-512、SHA3-256 或 Keccak-256"
 
 msgid "Project license and third-party notices"
 msgstr "完整專案授權與第三方授權說明"

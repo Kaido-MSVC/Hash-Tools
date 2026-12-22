@@ -192,7 +192,8 @@ pub(crate) enum Outcome {
     },
     Matched {
         matched: Option<Algorithm>,
-        actual: String,
+        /// The matching digest, or every calculated digest when none matches.
+        digests: Digests,
     },
     Compared {
         exact: bool,
@@ -362,23 +363,12 @@ impl Worker<'_> {
             } => {
                 let mut buffer = vec![0; hashing::BUFFER_SIZE];
                 let file = hashing::open_source(&path)?;
-                let digests = self.calculate((&path, &file), algorithms, &mut buffer, 0, 1)?;
-                let found = digests
-                    .values
-                    .iter()
-                    .find(|(_, value)| value.eq_ignore_ascii_case(&expected));
-                let actual = match (found, digests.values.as_slice()) {
-                    (Some((_, value)), _) | (None, [(_, value)]) => value.clone(),
-                    (None, values) => values
-                        .iter()
-                        .map(|(kind, value)| format!("{}  {value}", kind.name()))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                };
-                Ok(Outcome::Matched {
-                    matched: found.map(|(kind, _)| *kind),
-                    actual,
-                })
+                let mut digests = self.calculate((&path, &file), algorithms, &mut buffer, 0, 1)?;
+                let matched = digests.find(&expected);
+                if matched.is_some() {
+                    digests.values.retain(|(kind, _)| Some(*kind) == matched);
+                }
+                Ok(Outcome::Matched { matched, digests })
             }
             Job::Compare {
                 files: [a, b],

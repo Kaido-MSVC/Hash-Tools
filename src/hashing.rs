@@ -1,5 +1,6 @@
 use crate::i18n::{Message, io_message, message};
 
+use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
@@ -11,7 +12,7 @@ use digest::Digest;
 use md5::Md5;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
-use sha3::Sha3_256;
+use sha3::{Keccak256, Sha3_256};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 /// Defines [`Algorithm`] and [`Algorithm::ALL`] from one list, so neither can miss a variant.
@@ -37,6 +38,7 @@ algorithms! {
     Sha256,
     Sha512,
     Sha3_256,
+    Keccak256,
 }
 
 impl Algorithm {
@@ -55,6 +57,7 @@ impl Algorithm {
             Self::Sha256 => "SHA-256",
             Self::Sha512 => "SHA-512",
             Self::Sha3_256 => "SHA3-256",
+            Self::Keccak256 => "Keccak-256",
         }
     }
 
@@ -65,12 +68,13 @@ impl Algorithm {
             Self::Sha256 => "SHA256SUMS.txt",
             Self::Sha512 => "SHA512SUMS.txt",
             Self::Sha3_256 => "SHA3-256SUMS.txt",
+            Self::Keccak256 => "KECCAK256SUMS.txt",
         }
     }
 
     /// Lists the algorithms whose digests have the form of `input`, most common first.
     ///
-    /// SHA-256 and SHA3-256 digests have the same length, so 64 digits yield both.
+    /// Several algorithms produce 256-bit digests, so 64 digits yield all of them.
     pub(crate) fn candidates(input: &str) -> &'static [Self] {
         let input = input.trim();
         if !input.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -79,29 +83,53 @@ impl Algorithm {
         match input.len() {
             32 => &[Self::Md5],
             40 => &[Self::Sha1],
-            64 => &[Self::Sha256, Self::Sha3_256],
+            64 => &[Self::Sha256, Self::Sha3_256, Self::Keccak256],
             128 => &[Self::Sha512],
             _ => &[],
         }
     }
 
-    /// Chooses the meaning of 64-digit entries from a checksum list's file name.
+    /// Reads the meaning of 64-digit entries from a checksum list's file name.
     ///
-    /// GNU untagged lists do not name their algorithm. Names such as `SHA3-256SUMS.txt`
-    /// and `file.iso.sha3-256` select SHA3-256; every other list keeps meaning SHA-256.
-    pub(crate) fn for_list(list: &Path) -> Self {
-        let name: String = list
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .chars()
-            .filter(|ch| !matches!(ch, '-' | '_'))
-            .collect();
-        if name.to_ascii_lowercase().contains("sha3256") {
-            Self::Sha3_256
-        } else {
-            Self::Sha256
+    /// GNU untagged lists do not name their algorithm. The extension decides first, so
+    /// `keccak256-tool.zip.sha256` holds SHA-256 digests. Otherwise the name must refer to a
+    /// list, as in `KECCAK256SUMS.txt`, because a bare mention may belong to the listed file.
+    /// Returns `None` when the name does not settle the algorithm.
+    pub(crate) fn for_list(list: &Path) -> Option<Self> {
+        fn normalized(part: Option<&OsStr>) -> String {
+            part.unwrap_or_default()
+                .to_string_lossy()
+                .chars()
+                .filter(|ch| !matches!(ch, '-' | '_'))
+                .collect::<String>()
+                .to_ascii_lowercase()
         }
+        fn from_tag(name: &str) -> Option<Algorithm> {
+            let tag = name
+                .strip_suffix("sums")
+                .or_else(|| name.strip_suffix("sum"))
+                .unwrap_or(name);
+            match tag {
+                "sha256" => Some(Algorithm::Sha256),
+                "sha3256" => Some(Algorithm::Sha3_256),
+                "keccak256" => Some(Algorithm::Keccak256),
+                _ => None,
+            }
+        }
+        let extension = normalized(list.extension());
+        let stem = normalized(list.file_stem());
+        from_tag(&extension)
+            .or_else(|| from_tag(&stem))
+            .or_else(|| {
+                [
+                    ("sha256sum", Self::Sha256),
+                    ("keccak256sum", Self::Keccak256),
+                    // v0.3.0 accepted any mention of SHA3-256.
+                    ("sha3256", Self::Sha3_256),
+                ]
+                .into_iter()
+                .find_map(|(mention, kind)| stem.contains(mention).then_some(kind))
+            })
     }
 }
 
@@ -111,6 +139,8 @@ enum Hasher {
     Sha256(Sha256),
     Sha512(Sha512),
     Sha3_256(Sha3_256),
+    /// The original Keccak submission used by Ethereum. Its padding differs from FIPS 202.
+    Keccak256(Keccak256),
 }
 
 impl Hasher {
@@ -121,6 +151,7 @@ impl Hasher {
             Algorithm::Sha256 => Self::Sha256(Sha256::new()),
             Algorithm::Sha512 => Self::Sha512(Sha512::new()),
             Algorithm::Sha3_256 => Self::Sha3_256(Sha3_256::new()),
+            Algorithm::Keccak256 => Self::Keccak256(Keccak256::new()),
         }
     }
 
@@ -131,6 +162,7 @@ impl Hasher {
             Self::Sha256(state) => state.update(bytes),
             Self::Sha512(state) => state.update(bytes),
             Self::Sha3_256(state) => state.update(bytes),
+            Self::Keccak256(state) => state.update(bytes),
         }
     }
 
@@ -148,6 +180,7 @@ impl Hasher {
             Self::Sha256(state) => hex(&state.finalize()),
             Self::Sha512(state) => hex(&state.finalize()),
             Self::Sha3_256(state) => hex(&state.finalize()),
+            Self::Keccak256(state) => hex(&state.finalize()),
         }
     }
 }
@@ -176,6 +209,21 @@ impl Digests {
         self.values
             .iter()
             .find_map(|(kind, value)| (*kind == algorithm).then_some(value.as_str()))
+    }
+
+    /// Returns the algorithm whose digest equals `expected`, ignoring letter case.
+    pub(crate) fn find(&self, expected: &str) -> Option<Algorithm> {
+        self.values
+            .iter()
+            .find_map(|(kind, value)| value.eq_ignore_ascii_case(expected).then_some(*kind))
+    }
+
+    /// Lists the digests, naming the algorithms only when there are several.
+    pub(crate) fn unlabeled(&self, upper: HexCase) -> String {
+        match self.values.as_slice() {
+            [(_, value)] => display_hex(value, upper),
+            _ => self.formatted(upper),
+        }
     }
 
     pub(crate) fn formatted(&self, upper: HexCase) -> String {

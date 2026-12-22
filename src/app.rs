@@ -100,7 +100,7 @@ struct App {
     file_b: Option<PathBuf>,
     list: Option<PathBuf>,
     directory: Option<PathBuf>,
-    actual: Option<String>,
+    actual: Option<Digests>,
     pair: Option<(Algorithm, [Digests; 2])>,
     running: Option<(Phase, Running)>,
     dropped: Vec<PathBuf>,
@@ -282,9 +282,9 @@ impl App {
                     ),
                 );
             }
-            Ok(Outcome::Matched { matched, actual }) => {
-                ui.set_actual(hashing::display_hex(&actual, self.settings.upper.into()).into());
-                self.actual = Some(actual);
+            Ok(Outcome::Matched { matched, digests }) => {
+                ui.set_actual(digests.unlabeled(self.settings.upper.into()).into());
+                self.actual = Some(digests);
                 let status = if let Some(algorithm) = matched {
                     message!("一致（{}）", "Match ({})", "一致（{}）", algorithm.name())
                 } else {
@@ -516,7 +516,7 @@ impl App {
             self.refresh_files(ui);
             self.display_pair(ui);
             if let Some(value) = &self.actual {
-                ui.set_actual(hashing::display_hex(value, self.settings.upper.into()).into());
+                ui.set_actual(value.unlabeled(self.settings.upper.into()).into());
             }
         }
         self.save(ui);
@@ -973,7 +973,7 @@ impl App {
                 7 => self
                     .actual
                     .as_ref()
-                    .map(|text| hashing::display_hex(text, self.settings.upper.into())),
+                    .map(|digests| digests.unlabeled(self.settings.upper.into())),
                 _ => Some(ui.get_pair_values().to_string()),
             };
             if let Some(text) = message.filter(|text| !text.is_empty()) {
@@ -1103,6 +1103,7 @@ fn is_checked(ui: &Data<'_>, kind: Algorithm) -> bool {
         Algorithm::Sha256 => ui.get_sha256(),
         Algorithm::Sha512 => ui.get_sha512(),
         Algorithm::Sha3_256 => ui.get_sha3_256(),
+        Algorithm::Keccak256 => ui.get_keccak256(),
     }
 }
 
@@ -1115,6 +1116,7 @@ fn set_default(ui: &Data<'_>, default: Algorithm) {
             Algorithm::Sha256 => ui.set_sha256(checked),
             Algorithm::Sha512 => ui.set_sha512(checked),
             Algorithm::Sha3_256 => ui.set_sha3_256(checked),
+            Algorithm::Keccak256 => ui.set_keccak256(checked),
         }
     }
 }
