@@ -153,8 +153,8 @@ msgstr "整體"
 msgid "Paste"
 msgstr "貼上"
 
-msgid "Paste an MD5, SHA-1, SHA-256, SHA-512, SHA3-256, or Keccak-256 hash"
-msgstr "貼上 MD5、SHA-1、SHA-256、SHA-512、SHA3-256 或 Keccak-256"
+msgid "Paste an MD5, SHA-1, SHA-256, SHA-512, SHA3-256, Keccak-256, or BLAKE3 hash"
+msgstr "貼上 MD5、SHA-1、SHA-256、SHA-512、SHA3-256、Keccak-256 或 BLAKE3"
 
 msgid "Project license and third-party notices"
 msgstr "完整專案授權與第三方授權說明"

@@ -1104,6 +1104,7 @@ fn is_checked(ui: &Data<'_>, kind: Algorithm) -> bool {
         Algorithm::Sha512 => ui.get_sha512(),
         Algorithm::Sha3_256 => ui.get_sha3_256(),
         Algorithm::Keccak256 => ui.get_keccak256(),
+        Algorithm::Blake3 => ui.get_blake3(),
     }
 }
 
@@ -1117,6 +1118,7 @@ fn set_default(ui: &Data<'_>, default: Algorithm) {
             Algorithm::Sha512 => ui.set_sha512(checked),
             Algorithm::Sha3_256 => ui.set_sha3_256(checked),
             Algorithm::Keccak256 => ui.set_keccak256(checked),
+            Algorithm::Blake3 => ui.set_blake3(checked),
         }
     }
 }

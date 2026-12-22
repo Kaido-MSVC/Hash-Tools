@@ -19,6 +19,7 @@ const EMPTY: [&str; Algorithm::ALL.len()] = [
     "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
     "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
     "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+    "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
 ];
 const ABC: [&str; Algorithm::ALL.len()] = [
     "900150983cd24fb0d6963f7d28e17f72",
@@ -27,6 +28,7 @@ const ABC: [&str; Algorithm::ALL.len()] = [
     "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
     "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
     "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45",
+    "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
 ];
 
 fn digest(path: &Path, algorithms: &[Algorithm]) -> Digests {
@@ -198,6 +200,7 @@ fn batch_compare_and_match_use_the_worker() {
         (ABC[2], Some(Algorithm::Sha256)),
         (ABC[4], Some(Algorithm::Sha3_256)),
         (ABC[5], Some(Algorithm::Keccak256)),
+        (ABC[6], Some(Algorithm::Blake3)),
         (EMPTY[4], None),
     ] {
         let result = outcome(Job::Match {
@@ -296,6 +299,12 @@ fn list_name_selects_the_algorithm_for_64_digit_entries() {
         ("SHA3_256SUMS", ABC[4], Status::Pass),
         ("file.txt.keccak256", ABC[5], Status::Pass),
         ("checksums.txt", ABC[5], Status::Pass),
+        ("file.txt.b3", ABC[6], Status::Pass),
+        ("B3SUMS", ABC[6], Status::Pass),
+        ("blake3-1.8.9-checksums.txt", ABC[2], Status::Pass),
+        ("blake3-1.8.9.zip.sha256", ABC[2], Status::Pass),
+        ("checksums.txt", ABC[6], Status::Pass),
+        ("BLAKE3SUMS.txt", ABC[5], Status::Mismatch),
         ("KECCAK256SUMS.txt", ABC[4], Status::Mismatch),
         ("SHA256SUMS.txt", ABC[4], Status::Mismatch),
         ("sha3-256-tool.zip.sha256", ABC[2], Status::Pass),
@@ -663,8 +672,8 @@ fn large_hash_against_powershell(length: u64, tail: [u8; 3]) {
     for (kind, result) in value.values {
         let algo = kind.name().replace('-', "");
         // Get-FileHash has no SHA-3 support, so that digest comes from .NET directly.
-        let script = if kind == Algorithm::Keccak256 {
-            continue; // Neither PowerShell nor .NET provides it. The published vectors cover it.
+        let script = if matches!(kind, Algorithm::Keccak256 | Algorithm::Blake3) {
+            continue; // Neither PowerShell nor .NET provides them. The published vectors cover them.
         } else if kind == Algorithm::Sha3_256 {
             "$ErrorActionPreference='Stop'; $file=[IO.File]::OpenRead($env:HASH_TOOLS_TEST_FILE); [Convert]::ToHexString([Security.Cryptography.SHA3_256]::HashData($file))"
         } else {

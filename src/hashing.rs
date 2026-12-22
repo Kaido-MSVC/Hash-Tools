@@ -39,6 +39,7 @@ algorithms! {
     Sha512,
     Sha3_256,
     Keccak256,
+    Blake3,
 }
 
 impl Algorithm {
@@ -58,6 +59,7 @@ impl Algorithm {
             Self::Sha512 => "SHA-512",
             Self::Sha3_256 => "SHA3-256",
             Self::Keccak256 => "Keccak-256",
+            Self::Blake3 => "BLAKE3",
         }
     }
 
@@ -69,6 +71,7 @@ impl Algorithm {
             Self::Sha512 => "SHA512SUMS.txt",
             Self::Sha3_256 => "SHA3-256SUMS.txt",
             Self::Keccak256 => "KECCAK256SUMS.txt",
+            Self::Blake3 => "BLAKE3SUMS.txt",
         }
     }
 
@@ -83,7 +86,7 @@ impl Algorithm {
         match input.len() {
             32 => &[Self::Md5],
             40 => &[Self::Sha1],
-            64 => &[Self::Sha256, Self::Sha3_256, Self::Keccak256],
+            64 => &[Self::Sha256, Self::Sha3_256, Self::Keccak256, Self::Blake3],
             128 => &[Self::Sha512],
             _ => &[],
         }
@@ -113,6 +116,7 @@ impl Algorithm {
                 "sha256" => Some(Algorithm::Sha256),
                 "sha3256" => Some(Algorithm::Sha3_256),
                 "keccak256" => Some(Algorithm::Keccak256),
+                "blake3" | "b3" => Some(Algorithm::Blake3),
                 _ => None,
             }
         }
@@ -124,6 +128,7 @@ impl Algorithm {
                 [
                     ("sha256sum", Self::Sha256),
                     ("keccak256sum", Self::Keccak256),
+                    ("blake3sum", Self::Blake3),
                     // v0.3.0 accepted any mention of SHA3-256.
                     ("sha3256", Self::Sha3_256),
                 ]
@@ -141,6 +146,8 @@ enum Hasher {
     Sha3_256(Sha3_256),
     /// The original Keccak submission used by Ethereum. Its padding differs from FIPS 202.
     Keccak256(Keccak256),
+    /// Boxed because its state is much larger than the others.
+    Blake3(Box<blake3::Hasher>),
 }
 
 impl Hasher {
@@ -152,6 +159,7 @@ impl Hasher {
             Algorithm::Sha512 => Self::Sha512(Sha512::new()),
             Algorithm::Sha3_256 => Self::Sha3_256(Sha3_256::new()),
             Algorithm::Keccak256 => Self::Keccak256(Keccak256::new()),
+            Algorithm::Blake3 => Self::Blake3(Box::new(blake3::Hasher::new())),
         }
     }
 
@@ -163,6 +171,9 @@ impl Hasher {
             Self::Sha512(state) => state.update(bytes),
             Self::Sha3_256(state) => state.update(bytes),
             Self::Keccak256(state) => state.update(bytes),
+            Self::Blake3(state) => {
+                state.update(bytes);
+            }
         }
     }
 
@@ -181,6 +192,7 @@ impl Hasher {
             Self::Sha512(state) => hex(&state.finalize()),
             Self::Sha3_256(state) => hex(&state.finalize()),
             Self::Keccak256(state) => hex(&state.finalize()),
+            Self::Blake3(state) => hex(state.finalize().as_bytes()),
         }
     }
 }

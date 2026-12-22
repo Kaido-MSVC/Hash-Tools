@@ -16,13 +16,14 @@ export global Data {
     in-out property <bool> dragging;
     in-out property <bool> writing;
     // In the order of Algorithm::ALL. App::new checks this at startup.
-    out property <[string]> algorithm-names: ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256", @tr("Keccak-256 (Ethereum)")];
+    out property <[string]> algorithm-names: ["MD5", "SHA-1", "SHA-256", "SHA-512", "SHA3-256", @tr("Keccak-256 (Ethereum)"), "BLAKE3"];
     in-out property <bool> md5;
     in-out property <bool> sha1;
     in-out property <bool> sha256: true;
     in-out property <bool> sha512;
     in-out property <bool> sha3-256;
     in-out property <bool> keccak256;
+    in-out property <bool> blake3;
     in-out property <bool> recursive;
     in-out property <bool> upper;
     in-out property <bool> remember: true;
@@ -146,6 +147,7 @@ component BatchPage inherits VerticalLayout {
         spacing: 12px;
         CheckBox { text: Data.algorithm-names[4]; checked <=> Data.sha3-256; enabled: !Data.busy; }
         CheckBox { text: Data.algorithm-names[5]; checked <=> Data.keccak256; enabled: !Data.busy; }
+        CheckBox { text: Data.algorithm-names[6]; checked <=> Data.blake3; enabled: !Data.busy; }
         Rectangle { horizontal-stretch: 1; }
     }
     Caption { text: @tr("MD5 and SHA-1 are for legacy compatibility. Use SHA-256, SHA-512, or SHA3-256 for security checks."); }
@@ -173,7 +175,7 @@ component BatchPage inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 8px;
-        Button { text: @tr("Calculate hashes"); primary: true; enabled: !Data.busy && Data.file-count > 0 && (Data.md5 || Data.sha1 || Data.sha256 || Data.sha512 || Data.sha3-256 || Data.keccak256); clicked => { Data.action(0); } }
+        Button { text: @tr("Calculate hashes"); primary: true; enabled: !Data.busy && Data.file-count > 0 && (Data.md5 || Data.sha1 || Data.sha256 || Data.sha512 || Data.sha3-256 || Data.keccak256 || Data.blake3); clicked => { Data.action(0); } }
         Rectangle { horizontal-stretch: 1; }
         Button { text: @tr("Copy result"); enabled: Data.file-copyable; clicked => { Data.action(3); } }
         Button { text: @tr("Export checksum lists…"); enabled: !Data.busy && Data.export-ready; clicked => { Data.action(4); } }
@@ -187,7 +189,7 @@ component HashPage inherits VerticalLayout {
     Caption { text: @tr("Expected hash"); font-weight: 650; }
     LineEdit {
         text <=> Data.expected;
-        placeholder-text: @tr("Paste an MD5, SHA-1, SHA-256, SHA-512, SHA3-256, or Keccak-256 hash");
+        placeholder-text: @tr("Paste an MD5, SHA-1, SHA-256, SHA-512, SHA3-256, Keccak-256, or BLAKE3 hash");
         accessible-label: @tr("Expected hash");
         read-only: Data.busy;
         edited => { Data.expected-edited(); }

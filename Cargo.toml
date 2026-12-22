@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 arboard = { version = "=3.7.0", default-features = false }
+blake3 = "=1.8.9"
 digest = "=0.11.3"
 md-5 = { version = "=0.11.0", default-features = false }
 rfd = { version = "=0.18.0", default-features = false }
