@@ -8,6 +8,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 use digest::Digest;
 use md5::Md5;
@@ -352,6 +353,31 @@ pub(crate) fn open_source(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+/// Smallest read worth sharing among threads. Below it, starting threads costs too much.
+const PARALLEL_BYTES: usize = 256 * 1024;
+
+/// Feeds `bytes` to every state, using one thread per state for large reads.
+///
+/// The slowest algorithm then sets the pace instead of the sum of all of them.
+fn update_all(states: &mut [Hasher], bytes: &[u8]) -> io::Result<()> {
+    if bytes.len() < PARALLEL_BYTES {
+        for state in states {
+            state.update(bytes);
+        }
+        return Ok(());
+    }
+    let Some((first, rest)) = states.split_first_mut() else {
+        return Ok(());
+    };
+    thread::scope(|scope| {
+        for state in rest {
+            thread::Builder::new().spawn_scoped(scope, || state.update(bytes))?;
+        }
+        first.update(bytes);
+        Ok(())
+    })
+}
+
 pub(crate) fn hash_file(
     mut file: &File,
     algorithms: &[Algorithm],
@@ -389,9 +415,7 @@ pub(crate) fn hash_file(
         if done > length {
             return Err(HashError::Changed);
         }
-        for state in &mut states {
-            state.update(&buffer[..count]);
-        }
+        update_all(&mut states, &buffer[..count])?;
         progress(done, length);
     }
     let after = file.metadata()?;
