@@ -13,7 +13,7 @@
 #>
 param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = '0.3.0',
+    [string]$Version = '0.4.0',
     [string]$LicensesDir = $env:HASHTOOLS_LICENSES_DIR
 )
 

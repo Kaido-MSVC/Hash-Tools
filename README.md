@@ -1,15 +1,22 @@
 # Hash Tools
 
-Hash Tools 是 Windows x64 的離線雜湊計算與驗證工具。v0.3.0 支援台灣繁體中文、英文及日文，以 Windows 11 x64 為驗收平台。
+Hash Tools 是 Windows x64 的離線雜湊計算與驗證工具。v0.4.0 支援台灣繁體中文、英文及日文，以 Windows 11 x64 為驗收平台。
 
 ## 下載
 
-v0.3.0 提供 Windows x64 Portable ZIP 與 MSI。兩種封裝使用相同的 Hash Tools 執行檔。
+v0.4.0 提供 Windows x64 Portable ZIP 與 MSI。兩種封裝使用相同的 Hash Tools 執行檔。
+
+- [Portable ZIP](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.4.0/Hash-Tools-0.4.0-x64-Portable.zip)
+- [MSI 安裝程式](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.4.0/Hash-Tools-0.4.0-x64.msi)
+- [SHA256SUMS.txt](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.4.0/SHA256SUMS.txt)
+- [v0.4.0 發布說明](https://github.com/Kaido-MSVC/Hash-Tools/releases/tag/v0.4.0)
+
+### v0.3.0 歷史版本
 
 - [Portable ZIP](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.3.0/Hash-Tools-0.3.0-x64-Portable.zip)
 - [MSI 安裝程式](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.3.0/Hash-Tools-0.3.0-x64.msi)
 - [SHA256SUMS.txt](https://github.com/Kaido-MSVC/Hash-Tools/releases/download/v0.3.0/SHA256SUMS.txt)
-- [v0.3.0 發布說明](https://github.com/Kaido-MSVC/Hash-Tools/releases/tag/v0.3.0)
+- [發布說明](https://github.com/Kaido-MSVC/Hash-Tools/releases/tag/v0.3.0)
 
 ### v0.2.0 歷史版本
 
@@ -54,9 +61,9 @@ v0.3.0 提供 Windows x64 Portable ZIP 與 MSI。兩種封裝使用相同的 Has
 
 **MSI** 請在檔案總管雙擊安裝檔，由 Windows Installer 在需要時顯示 UAC 同意畫面。安裝範圍為目前使用者。可在安裝位置頁按「變更」選擇資料夾，在「安裝選項」頁選擇是否建立桌面捷徑，完成頁可勾選啟動 Hash Tools。安裝精靈使用英文，應用程式語言可獨立設定。
 
-**升級與移除** 請使用安裝舊版 MSI 的同一個 Windows 帳戶執行 v0.3.0 MSI，安裝精靈預設沿用舊版位置。可在 Windows「已安裝的應用程式」解除安裝。使用者偏好存於 `%LOCALAPPDATA%\Hash Tools`，Portable 與 MSI 共用這個位置。
+**升級與移除** 請使用安裝舊版 MSI 的同一個 Windows 帳戶執行 v0.4.0 MSI，安裝精靈預設沿用舊版位置。可在 Windows「已安裝的應用程式」解除安裝。使用者偏好存於 `%LOCALAPPDATA%\Hash Tools`，Portable 與 MSI 共用這個位置。
 
-`SHA256SUMS.txt` 列出 MSI 與 Portable ZIP 的 SHA-256。下載與升級方式以本頁和 v0.3.0 發布說明為準。
+`SHA256SUMS.txt` 列出 MSI 與 Portable ZIP 的 SHA-256。下載與升級方式以本頁和 v0.4.0 發布說明為準。
 
 ## 安全性及相容性
 
@@ -72,7 +79,7 @@ v0.3.0 提供 Windows x64 Portable ZIP 與 MSI。兩種封裝使用相同的 Has
 
 ## 建置與測試
 
-使用 Rust stable 的 x86_64-pc-windows-msvc 工具鏈，最低 Rust 1.95。v0.3.0 固定使用 Cargo.lock 中的 Slint 1.19.1 與 RustCrypto 版本。建置環境需有 MSVC C++ 工具及 Windows SDK。
+使用 Rust stable 的 x86_64-pc-windows-msvc 工具鏈，最低 Rust 1.95。v0.4.0 固定使用 Cargo.lock 中的 Slint 1.19.1、RustCrypto 與 BLAKE3 版本。建置環境需有 MSVC C++ 工具及 Windows SDK。
 
 ```powershell
 cargo build --locked --release

@@ -9,7 +9,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = '0.3.0',
+    [string]$Version = '0.4.0',
     [string]$LicensesDir = $env:HASHTOOLS_LICENSES_DIR,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot ('../dist/_local/msi-test-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))),
     [string]$PortablePath = (Join-Path $PSScriptRoot "../dist/v$Version/Hash-Tools-$Version-x64-Portable.zip"),
@@ -27,7 +27,7 @@ if (!(Test-Path -LiteralPath $wixLicensePath -PathType Leaf)) {
     throw "找不到授權條文：$wixLicensePath"
 }
 $root = Split-Path -Parent $PSScriptRoot
-$installerSource = Join-Path $root 'installer/v0.3.0'
+$installerSource = Join-Path $root 'installer/v0.4.0'
 $portableName = Split-Path -Leaf $PortablePath
 $portable = $PortablePath
 $msiName = "Hash-Tools-$Version-x64.msi"
